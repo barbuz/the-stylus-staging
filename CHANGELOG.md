@@ -18,6 +18,9 @@ Compare this file between the two deployments to see what production is missing.
   deck-notes controls. The app follows your device's light/dark preference by
   default and remembers an explicit choice. Night is a cool blue-black face;
   day keeps the existing light layout with the same blue family
+- A **fan content disclaimer** in the footer. The Stylus is unofficial Fan
+  Content and uses Wizards of the Coast art, and the footer now says so in
+  Wizards' own wording
 
 ## [2026.11] - 2026-11-15
 

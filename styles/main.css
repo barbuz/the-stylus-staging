@@ -2881,6 +2881,24 @@ section h2, .login-section h2 {
     gap: 10px;
 }
 
+.footer-legal {
+    max-width: 62ch;
+    margin: 14px auto 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+    line-height: 1.55;
+}
+
+.footer-legal a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.footer-legal a:hover {
+    color: var(--accent);
+}
+
 .app-version {
     color: var(--muted);
     font-family: 'Courier New', monospace;
