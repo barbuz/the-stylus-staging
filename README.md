@@ -169,7 +169,7 @@ it to production.
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). The licence covers the code, not the artwork or the barbuz mark; see [NOTICE](NOTICE).
 
 ---
 
