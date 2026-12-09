@@ -167,6 +167,10 @@ button also records your choice for this browser, so links you open afterwards
 per browser and is not synced to your Google account; clearing site data resets
 it to production.
 
+## Licence
+
+MIT — see [LICENSE](LICENSE). The licence covers the code, not the artwork or the barbuz mark; see [NOTICE](NOTICE).
+
 ---
 
 Part of the [barbuz family of small tools](https://barbuz.github.io).
