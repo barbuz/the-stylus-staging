@@ -2857,7 +2857,7 @@ section h2, .login-section h2 {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    align-items: center;
+    align-items: baseline;
     gap: 6px 10px;
     margin-bottom: 12px;
     font-size: 0.8rem;
@@ -2874,23 +2874,25 @@ section h2, .login-section h2 {
 
 .footer-brand {
     display: inline-flex;
+    align-items: baseline;
+    gap: 0.45rem;
+}
+
+.footer-lockup {
+    display: inline-flex;
     align-items: center;
-    gap: 6px;
-}
-
-.footer-mark {
-    height: 1.05em;
-    width: auto;
-    display: block;
-}
-
-.footer-brand strong {
     color: var(--heading);
-    font-weight: 700;
 }
 
-.footer-brand:hover strong {
-    color: inherit;
+.footer-lockup svg {
+    display: block;
+    width: auto;
+    height: 20px;
+    transform: translateY(calc(20px * 0.0686));
+}
+
+.footer-brand:hover .footer-lockup {
+    color: var(--accent);
 }
 
 .footer-sep {
