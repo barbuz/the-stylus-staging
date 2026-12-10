@@ -114,18 +114,20 @@ export class AnalysisRowRenderer {
     /**
      * Everything derived purely from the current row object.
      *
-     * `token` is the render generation: the outcome write before the await is
-     * safe, but nothing after the awaited analysis list may land once a newer
+     * `token` is the render generation: the outcome and button writes happen
+     * before any await and only for the current generation; the analysis list
+     * re-checks the token after its await and must not paint once a newer
      * render has started.
      */
     async renderRowOutputs(currentRow, token = this._beginRender()) {
         const host = this.host;
         const { state } = host;
 
-        host.view.renderOutcome(currentRow.outcomeValue);
-        await this.renderAnalysisDisplay(currentRow, token);
         if (!this._isCurrent(token)) return;
 
+        host.view.renderOutcome(currentRow.outcomeValue);
+        // These depend only on local state, so paint them before waiting on the
+        // hub thread link; otherwise the scoring controls wait on the network.
         const currentAnalysis = host.getCurrentColorAnalysis(currentRow);
         host.view.renderButtons({
             row: currentRow,
@@ -139,6 +141,8 @@ export class AnalysisRowRenderer {
         host.view.renderNavigation(state.rowIndex, state.rows.length);
         host.view.renderDiscrepancyButton(state.numDiscrepancies);
         host.updateInverseResultDisplay();
+
+        await this.renderAnalysisDisplay(currentRow, token);
     }
 
     /** Build the analysis list, fetching its Discord thread link if any. */

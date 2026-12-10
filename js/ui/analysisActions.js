@@ -113,14 +113,22 @@ export class AnalysisActions {
             });
 
             if (result && result.skippedCells > 0) {
+                const skipped = (result.skipped || []).find(
+                    item => item.row === currentRow.originalRowIndex + 1
+                );
                 host.uiController.showStatus('Match was already claimed by someone else', 'info');
-                await host.reload();
+                if (skipped) {
+                    setColourSignature(currentRow, state.guruColor, skipped.currentValue);
+                    await host.refreshCurrentRow();
+                } else {
+                    await host.reload();
+                }
                 return;
             }
 
             setColourSignature(currentRow, state.guruColor, state.signature);
             host.uiController.showStatus('Match claimed successfully!', 'success');
-            await host.showCurrentRow();
+            await host.refreshCurrentRow();
         } catch (error) {
             logger.error('Error claiming match:', error);
             host.view.endSpinner(claimButton);
@@ -161,7 +169,7 @@ export class AnalysisActions {
 
             setColourSignature(currentRow, state.guruColor, '');
             host.uiController.showStatus('Match unclaimed successfully!', 'success');
-            await host.showCurrentRow();
+            await host.refreshCurrentRow();
         } catch (error) {
             logger.error('Error unclaiming match:', error);
             host.view.endSpinner(unclaimButton);
@@ -199,7 +207,7 @@ export class AnalysisActions {
 
             rows.forEach(row => setColourSignature(row, state.guruColor, ''));
             host.uiController.showStatus(`Unclaimed ${rows.length} incomplete matches.`, 'success');
-            await host.showCurrentRow();
+            await host.refreshCurrentRow();
         } catch (error) {
             logger.error('Error unclaiming incomplete matches:', error);
             host.view.endSpinner(unclaimButton);
@@ -261,9 +269,25 @@ export class AnalysisActions {
         const player1Deck = currentRow.player1;
         if (!player1Deck) return;
 
-        const rowsToClaim = state.rows.filter(row => row.player1 === player1Deck);
-        if (rowsToClaim.length === 0) {
+        const deckRows = state.rows.filter(row => row.player1 === player1Deck);
+        if (deckRows.length === 0) {
             host.uiController.showStatus(`No matches found for deck "${player1Deck}".`, 'error');
+            return;
+        }
+
+        // Claiming is a checked write, so sending rows that are already claimed
+        // only makes the request larger and slower. The button already counts
+        // the unclaimed matches; send just those.
+        const rowsToClaim = deckRows.filter(row =>
+            (getCurrentColorSignature(row, state.guruColor) || '').trim() === ''
+        );
+        const alreadyClaimed = deckRows.length - rowsToClaim.length;
+
+        if (rowsToClaim.length === 0) {
+            host.uiController.showStatus(
+                `All ${deckRows.length} matches for this deck are already claimed.`,
+                'info'
+            );
             return;
         }
 
@@ -293,8 +317,14 @@ export class AnalysisActions {
                 });
             }
 
-            host.uiController.showStatus(`Claimed ${actuallyClaimed} of ${rowsToClaim.length} matches for this deck.`, 'success');
-            host.showCurrentRow();
+            const alreadyClaimedNote = alreadyClaimed > 0
+                ? ` (${alreadyClaimed} already claimed)`
+                : '';
+            host.uiController.showStatus(
+                `Claimed ${actuallyClaimed} of ${rowsToClaim.length} matches for this deck${alreadyClaimedNote}.`,
+                'success'
+            );
+            await host.refreshCurrentRow();
         } catch (error) {
             logger.error('Error claiming deck matches:', error);
             host.uiController.showStatus(`Error claiming deck matches: ${error.message}`, 'error');

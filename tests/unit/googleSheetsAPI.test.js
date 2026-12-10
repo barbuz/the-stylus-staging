@@ -315,6 +315,70 @@ test('getSheetData tolerates a missing metadata sheet', async () => {
     }
 });
 
+test('getSheetData reads every pod window in one batchGet', async () => {
+    const { fake, restore } = withFakeGapi({
+        sheets: FULL_SHEETS,
+        values: {
+            "'Deck Notes'!A:E": [['Decklists', 'Goldfish Clock', 'Signature', 'Notes', 'Additional Notes']],
+            "'Red Gurus'!A1:C1000": [['ID', 'Player 1', 'Player 2'], ['1', 'Deck A', 'Deck B']],
+            "'Red Gurus'!E1:F1000": [['Analysis', 'Signature'], ['1', 'alice']],
+            "'Blue Gurus'!E1:F1000": [['Analysis', 'Signature'], ['1', 'bob']],
+            "'Green Gurus'!E1:F1000": [['Analysis', 'Signature'], ['1', 'carol']],
+            "'metadata'!A:C": [['Pod Name', 'x', 'Aspirant II']]
+        }
+    });
+    try {
+        const api = new GoogleSheetsAPI(fakeAuthManager());
+        await api.getSheetData(SHEET_ID);
+
+        assert.equal(fake.callsTo('values.get').length, 0, 'pod reads go through batchGet');
+        const [batch] = fake.callsTo('values.batchGet');
+        assert.deepEqual(batch.params.ranges, [
+            "'metadata'!A:C",
+            "'Deck Notes'!A:E",
+            "'Red Gurus'!A1:C1000",
+            "'Red Gurus'!E1:F1000",
+            "'Blue Gurus'!E1:F1000",
+            "'Green Gurus'!E1:F1000"
+        ]);
+    } finally {
+        restore();
+    }
+});
+
+test('checked writes reuse the metadata cached by a pod load', async () => {
+    const { fake, restore } = withFakeGapi({
+        sheets: [{ title: 'Red Gurus', sheetId: 11 }],
+        values: {
+            "'Red Gurus'!A1:C1000": [['ID', 'Player 1', 'Player 2'], ['1', 'Deck A', 'Deck B']],
+            "'Red Gurus'!E1:F1000": [['Analysis', 'Signature'], ['', '']]
+        }
+    });
+    try {
+        const api = new GoogleSheetsAPI(fakeAuthManager());
+        await api.getSheetData(SHEET_ID);
+        const metadataReadsAfterLoad = fake.callsTo('spreadsheets.get').length;
+
+        // The checked read has its own ordered response.
+        fake.valueRanges = [[['']]];
+        await api.checkedUpdateSheetData(SHEET_ID, {
+            updates: [{
+                sheetId: 11, row: 2, col: 5, value: 'alice',
+                expectedValue: '', valueType: 'string'
+            }]
+        });
+
+        assert.equal(
+            fake.callsTo('spreadsheets.get').length,
+            metadataReadsAfterLoad,
+            'the checked write does not re-fetch metadata'
+        );
+        assert.equal(fake.callsTo('values.batchGet').length, 2, 'pod read plus checked read');
+    } finally {
+        restore();
+    }
+});
+
 test('getCustomMetadata camelCases variable names and skips incomplete rows', async () => {
     const { restore } = withFakeGapi({
         values: {

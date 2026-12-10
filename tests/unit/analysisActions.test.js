@@ -19,7 +19,9 @@ function makeHost({ sheetData, holdReload = false } = {}) {
         writer: {
             async writeAnalysis() { events.push('write'); return { success: true }; },
             async clearCell() { events.push('clear'); return { success: true }; },
-            async unclaimRows(args) { events.push('unclaimRows'); this.lastUnclaim = args; return { success: true }; }
+            async unclaimRows(args) { events.push('unclaimRows'); this.lastUnclaim = args; return { success: true }; },
+            async claimRow(args) { events.push('claimRow'); this.lastClaim = args; return { success: true, updatedCells: 1, skippedCells: 0, skipped: [] }; },
+            async claimRows(args) { events.push('claimRows'); this.lastClaimRows = args; return { success: true, updatedCells: args.rows.length, skipped: [] }; }
         },
         sheetsAPI: {
             async getSheetData() {
@@ -128,4 +130,65 @@ test('unclaimIncompleteRows writes nothing when there is nothing incomplete', as
 
     assert.ok(!host.events.includes('unclaimRows'), 'no write is attempted');
     assert.equal(host.events.includes('showCurrentRow'), false, 'no re-render either');
+});
+
+test('claimDeckRows sends only matches that are still unclaimed', async () => {
+    const sheetData = makeSheetData({ guruRows: [
+        // unclaimed -> sent
+        ['1', 'Deck A', 'Deck B', '', '', '', '', '', ''],
+        // already claimed and scored by alice -> skipped
+        ['2', 'Deck A', 'Deck C', '1', 'alice', '', '', '', ''],
+        // claimed by another guru in alice's colour -> skipped
+        ['3', 'Deck A', 'Deck D', '', 'bob', '', '', '', ''],
+        // a different deck -> skipped
+        ['4', 'Deck E', 'Deck F', '', '', '', '', '', '']
+    ] });
+
+    const host = makeHost({ sheetData });
+    host.parseSheets(sheetData);
+    host.state.setRowIndex(0);
+
+    await new AnalysisActions(host).claimDeckRows();
+
+    assert.deepEqual(host.writer.lastClaimRows.rows, [1], 'only the unclaimed row is written');
+    assert.ok(host.events.includes('refreshCurrentRow'), 'the row is refreshed locally');
+    assert.equal(host.events.includes('showCurrentRow'), false, 'no full re-render is needed');
+});
+
+test('claimDeckRows writes nothing when every match is already claimed', async () => {
+    const sheetData = makeSheetData({ guruRows: [
+        ['1', 'Deck A', 'Deck B', '1', 'alice', '', '', '', ''],
+        ['2', 'Deck A', 'Deck C', '1', 'alice', '', '', '', '']
+    ] });
+
+    const host = makeHost({ sheetData });
+    host.parseSheets(sheetData);
+    host.state.setRowIndex(0);
+
+    await new AnalysisActions(host).claimDeckRows();
+
+    assert.equal(host.events.includes('claimRows'), false, 'no write is attempted');
+    assert.equal(host.events.includes('refreshCurrentRow'), false, 'no re-render either');
+});
+
+test('a contested claim uses the write result instead of reloading', async () => {
+    const sheetData = makeSheetData({ guruRows: [
+        ['1', 'Deck A', 'Deck B', '', '', '', '', '', '']
+    ] });
+
+    const host = makeHost({ sheetData });
+    host.writer.claimRow = async () => ({
+        success: true,
+        updatedCells: 0,
+        skippedCells: 1,
+        skipped: [{ row: 2, col: 5, currentValue: 'bob' }]
+    });
+    host.parseSheets(sheetData);
+    host.state.setRowIndex(0);
+
+    await new AnalysisActions(host).claimRow();
+
+    assert.equal(host.state.rows[0].redSignature, 'bob', 'the winning claim is shown');
+    assert.ok(host.events.includes('refreshCurrentRow'), 'the row is refreshed locally');
+    assert.equal(host.events.includes('reload'), false, 'no pod re-fetch is needed');
 });

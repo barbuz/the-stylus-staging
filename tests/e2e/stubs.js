@@ -193,10 +193,10 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
                             valueRanges: params.ranges.map(range => {
                                 const parsed = parseA1(range);
                                 const sheet = parsed && sheetByTitle(parsed.title);
-                                if (!sheet || parsed.endRow !== null) return { range, values: [] };
-                                // Parsed columns are 0-based; cell keys are 1-based.
-                                const cell = sheet.cells[cellKey(parsed.startRow, parsed.startCol + 1)];
-                                return { range, values: cell === undefined || cell === '' ? [] : [[cell]] };
+                                return {
+                                    range,
+                                    values: sheet ? readGrid(sheet, range.split('!')[1]) : []
+                                };
                             })
                         });
                     },

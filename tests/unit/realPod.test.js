@@ -100,9 +100,17 @@ function withRealPodGapi() {
                                 }
                             });
                         },
-                        batchGet: (params) => Promise.resolve({
-                            result: { valueRanges: params.ranges.map(range => ({ range, values: [] })) }
-                        })
+                        batchGet: (params) => {
+                            params.ranges.forEach(range => calls.push(range));
+                            return Promise.resolve({
+                                result: {
+                                    valueRanges: params.ranges.map(range => ({
+                                        range,
+                                        values: values[range] ?? []
+                                    }))
+                                }
+                            });
+                        }
                     }
                 }
             }

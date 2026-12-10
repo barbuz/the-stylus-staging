@@ -113,7 +113,10 @@ test.describe('The Stylus against a real exported pod', () => {
 
         // "Pod Name" is row 1 data with no header above it, unlike the fixture.
         const metadataReads = await page.evaluate(() =>
-            window.__stylus.getRequests().filter(r => r.params.range === "'metadata'!A:C").length
+            window.__stylus.getRequests().filter(r =>
+                r.kind === 'values.batchGet'
+                && (r.params.ranges || []).includes("'metadata'!A:C")
+            ).length
         );
         expect(metadataReads).toBe(1);
     });
