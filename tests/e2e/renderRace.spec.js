@@ -57,11 +57,26 @@ async function bootApp(page, { spreadsheet, slowThreadMs = 0, slowImageMatch = n
 
     await page.addInitScript(({ slowThreadMs, slowImageMatch }) => {
         if (slowThreadMs > 0) {
+            // Delay only the hub thread read, leaving the pod's own reads fast
+            // so the overlap under test is the analysis list's await.
             const ss = window.gapi.client.sheets.spreadsheets;
-            const orig = ss.get;
-            ss.get = async (...args) => {
-                await new Promise(r => setTimeout(r, slowThreadMs));
-                return orig(...args);
+            const isThreadRead = params => {
+                const ranges = params?.ranges || (params?.range ? [params.range] : []);
+                return ranges.some(range => String(range).includes('All Threads'));
+            };
+            const origValuesGet = ss.values.get;
+            ss.values.get = async (params) => {
+                if (isThreadRead(params)) {
+                    await new Promise(r => setTimeout(r, slowThreadMs));
+                }
+                return origValuesGet(params);
+            };
+            const origGet = ss.get;
+            ss.get = async (params) => {
+                if (isThreadRead(params)) {
+                    await new Promise(r => setTimeout(r, slowThreadMs));
+                }
+                return origGet(params);
             };
         }
         if (slowImageMatch) {

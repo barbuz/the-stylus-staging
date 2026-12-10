@@ -22,6 +22,15 @@ Compare this file between the two deployments to see what production is missing.
   Content and uses Wizards of the Coast art, and the footer now says so in
   Wizards' own wording
 
+### Changed
+
+- A month's hub opens from its saved pod list straight away and refreshes in
+  the background. While that refresh runs the list says it is showing saved
+  data, so you know it may be out of date, and if the refresh fails the saved
+  list stays with a note saying so. Opening a match also reads the hub's thread
+  links once instead of twice, and only the rows that actually exist, which
+  makes the hub much quicker to load at the start of a session
+
 ## [2026.11] - 2026-11-15
 
 Monthly promotion to production. It carries the session-lifecycle fixes (silent

@@ -248,8 +248,9 @@ export class RecentPodsManager {
             const existingHub = this.recentHubs.find(hub => getRecordSpreadsheetId(hub) === hubSpreadsheetId);
             const originalDateAdded = existingHub ? existingHub.dateAdded : Date.now();
 
-            // Get the hub title
-            const title = await hubManager.getHubTitle();
+            // A known hub already carries its title; fetching it again only
+            // delays the pods read that follows.
+            const title = String(existingHub?.title || await hubManager.getHubTitle());
 
             // Remove existing entry if it exists
             this.recentHubs = this.recentHubs.filter(hub => getRecordSpreadsheetId(hub) !== hubSpreadsheetId);
@@ -509,51 +510,122 @@ export class RecentPodsManager {
             return;
         }
 
-        // Expand: load and show pods
+        await this.expandHub(hub, hubElement);
+    }
+
+    /**
+     * Expand a hub. A saved pod list paints immediately and is refreshed in the
+     * background; with no saved list the first read is awaited behind a spinner.
+     */
+    async expandHub(hub, hubElement) {
+        const hubSpreadsheetId = getRecordSpreadsheetId(hub);
+        const hubManager = this.getHubManager(hub);
+
+        this.expandedHubs.add(hubSpreadsheetId);
+        hubElement.classList.add('expanded');
+        this.setExpandIcon(hubElement, '▼');
+
+        const freshPods = hubManager.getFreshPods();
+        if (freshPods) {
+            this.insertPodsList(hub, hubElement, freshPods);
+            return;
+        }
+
+        const stored = hubManager.getStoredPods();
+        if (stored) {
+            this.insertPodsList(hub, hubElement, stored.pods, {
+                savedAt: stored.fetchedAt,
+                refreshing: true
+            });
+
+            try {
+                const pods = await hubManager.loadPods();
+                if (this.expandedHubs.has(hubSpreadsheetId)) {
+                    this.insertPodsList(hub, hubElement, pods);
+                }
+            } catch (error) {
+                logger.warn('Error refreshing hub pods:', error);
+                if (this.expandedHubs.has(hubSpreadsheetId)) {
+                    this.markPodsStale(hubElement, stored.fetchedAt);
+                }
+            }
+            return;
+        }
+
+        hubElement.classList.add('loading');
+        this.setExpandIcon(hubElement, '⏳');
+
         try {
-            logger.trace(`🔄 Loading pods for hub: ${hub.title}`);
-            hubElement.classList.add('loading');
-            if (expandIcon) expandIcon.textContent = '⏳';
-
-            // Get or create HubManager for this hub
-            let hubManager = this.hubManagers.get(hubSpreadsheetId);
-            if (!hubManager) {
-                hubManager = new HubManager(hub.url);
-                this.hubManagers.set(hubSpreadsheetId, hubManager);
-            }
-
-            // Load pods from the hub
-            const pods = await hubManager.getPods();
-
-            // Mark as expanded
-            this.expandedHubs.add(hubSpreadsheetId);
-            hubElement.classList.add('expanded');
-            hubElement.classList.remove('loading');
-            if (expandIcon) expandIcon.textContent = '▼';
-
-            // Create and insert pods list
-            const podsList = this.createHubPodsList(pods, hub);
-            if (hubElement.parentNode) {
-                hubElement.parentNode.insertBefore(podsList, hubElement.nextSibling);
+            // loadPods, not getPods: a failed parse must not pin an empty list
+            // to the manager for the rest of the session.
+            const pods = await hubManager.loadPods();
+            if (this.expandedHubs.has(hubSpreadsheetId)) {
+                this.insertPodsList(hub, hubElement, pods);
                 logger.debug(`✅ Loaded ${pods.length} pods for hub: ${hub.title}`);
-            } else {
-                logger.warn('Hub element has no parent node, cannot insert pods list');
             }
-
-
         } catch (error) {
             logger.error('Error loading hub pods:', error);
+            this.expandedHubs.delete(hubSpreadsheetId);
+            hubElement.classList.remove('expanded');
+            this.setExpandIcon(hubElement, '▶');
+            this.showHubError(hubElement, `Error loading pods: ${error.message}`);
+        } finally {
             hubElement.classList.remove('loading');
-            if (expandIcon) expandIcon.textContent = '▶';
-            // Show error message
-            const errorMsg = document.createElement('div');
-            errorMsg.className = 'hub-pods-error';
-            errorMsg.textContent = `Error loading pods: ${error.message}`;
-            hubElement.parentNode.insertBefore(errorMsg, hubElement.nextSibling);
-
-            // Remove error after 3 seconds
-            setTimeout(() => errorMsg.remove(), 3000);
         }
+    }
+
+    /** The cached manager for a hub, created on first use. */
+    getHubManager(hub) {
+        const hubSpreadsheetId = getRecordSpreadsheetId(hub);
+        let hubManager = this.hubManagers.get(hubSpreadsheetId);
+        if (!hubManager) {
+            hubManager = new HubManager(hub.url);
+            this.hubManagers.set(hubSpreadsheetId, hubManager);
+        }
+        return hubManager;
+    }
+
+    setExpandIcon(hubElement, icon) {
+        const expandIcon = hubElement.querySelector('.hub-expand-icon');
+        if (expandIcon) expandIcon.textContent = icon;
+    }
+
+    /** Replace the hub's pods list with a freshly rendered one. */
+    insertPodsList(hub, hubElement, pods, options = {}) {
+        if (!hubElement.isConnected) {
+            logger.trace('Hub element was replaced before its pods list could be inserted');
+            return;
+        }
+        const existing = hubElement.nextElementSibling;
+        if (existing && existing.classList.contains('hub-pods-list')) {
+            existing.remove();
+        }
+        hubElement.parentNode.insertBefore(
+            this.createHubPodsList(pods, hub, options),
+            hubElement.nextSibling
+        );
+    }
+
+    /** Turn the refresh cue into a "could not refresh" note. */
+    markPodsStale(hubElement, savedAt) {
+        const podsList = hubElement.nextElementSibling;
+        const status = podsList?.querySelector?.('.hub-pods-refresh-status');
+        if (!status) {
+            return;
+        }
+        status.classList.add('is-error');
+        status.textContent = `Could not refresh — showing saved data from ${this.getTimeAgo(new Date(savedAt))}`;
+    }
+
+    showHubError(hubElement, message) {
+        if (!hubElement.isConnected) {
+            return;
+        }
+        const errorMsg = document.createElement('div');
+        errorMsg.className = 'hub-pods-error';
+        errorMsg.textContent = message;
+        hubElement.parentNode.insertBefore(errorMsg, hubElement.nextSibling);
+        setTimeout(() => errorMsg.remove(), 3000);
     }
 
     /**
@@ -563,68 +635,31 @@ export class RecentPodsManager {
      */
     async refreshHub(hub, hubElement) {
         const hubSpreadsheetId = getRecordSpreadsheetId(hub);
+        const refreshBtn = hubElement.querySelector('.hub-refresh-btn');
 
         try {
             logger.debug(`🔄 Refreshing hub data: ${hub.title}`);
 
-            // Add loading state
-            const refreshBtn = hubElement.querySelector('.hub-refresh-btn');
-            const originalIcon = refreshBtn.innerHTML;
-            refreshBtn.classList.add('refreshing');
-            refreshBtn.disabled = true;
-
-            // Get or create HubManager for this hub
-            let hubManager = this.hubManagers.get(hubSpreadsheetId);
-            if (!hubManager) {
-                hubManager = new HubManager(hub.url);
-                this.hubManagers.set(hubSpreadsheetId, hubManager);
+            if (refreshBtn) {
+                refreshBtn.classList.add('refreshing');
+                refreshBtn.disabled = true;
             }
 
-            // Force reload by calling loadPods() directly
-            await hubManager.loadPods();
+            const pods = await this.getHubManager(hub).loadPods();
+
+            if (this.expandedHubs.has(hubSpreadsheetId)) {
+                this.insertPodsList(hub, hubElement, pods);
+            }
 
             logger.debug(`✅ Hub data refreshed: ${hub.title}`);
-
-            // If the hub is currently expanded, refresh the pods list
-            if (this.expandedHubs.has(hubSpreadsheetId)) {
-                const podsList = hubElement.nextElementSibling;
-                if (podsList && podsList.classList.contains('hub-pods-list')) {
-                    podsList.remove();
-                }
-
-                // Remove from expanded set temporarily so toggleHubPods will expand it
-                this.expandedHubs.delete(hubSpreadsheetId);
-                // Update the expand icon since we're collapsing
-                const expandIcon = hubElement.querySelector('.hub-expand-icon');
-                if (expandIcon) expandIcon.textContent = '▶';
-                hubElement.classList.remove('expanded');
-
-                // Re-expand with fresh data
-                await this.toggleHubPods(hub, hubElement);
-            }
-
-            // Remove loading state
-            refreshBtn.classList.remove('refreshing');
-            refreshBtn.disabled = false;
-
         } catch (error) {
             logger.error('Error refreshing hub:', error);
-
-            // Remove loading state
-            const refreshBtn = hubElement.querySelector('.hub-refresh-btn');
+            this.showHubError(hubElement, `Error refreshing hub: ${error.message}`);
+        } finally {
             if (refreshBtn) {
                 refreshBtn.classList.remove('refreshing');
                 refreshBtn.disabled = false;
             }
-
-            // Show error message
-            const errorMsg = document.createElement('div');
-            errorMsg.className = 'hub-pods-error';
-            errorMsg.textContent = `Error refreshing hub: ${error.message}`;
-            hubElement.parentNode.insertBefore(errorMsg, hubElement.nextSibling);
-
-            // Remove error after 3 seconds
-            setTimeout(() => errorMsg.remove(), 3000);
         }
     }
 
@@ -632,11 +667,31 @@ export class RecentPodsManager {
      * Create a list of pods for a hub
      * @param {Array} pods - Array of pod objects from hub
      * @param {Object} hub - Hub data
+     * @param {Object} options
+     * @param {number} [options.savedAt] - when the shown data was fetched
+     * @param {boolean} [options.refreshing] - a background read is running
      * @returns {HTMLElement} Pods list container
      */
-    createHubPodsList(pods, hub) {
+    createHubPodsList(pods, hub, { savedAt = null, refreshing = false } = {}) {
         const container = document.createElement('div');
         container.className = 'hub-pods-list';
+
+        if (refreshing) {
+            const status = document.createElement('div');
+            status.className = 'hub-pods-refresh-status';
+            status.setAttribute('role', 'status');
+
+            const spinner = document.createElement('span');
+            spinner.className = 'hub-pods-spinner';
+            spinner.setAttribute('aria-hidden', 'true');
+
+            const text = document.createElement('span');
+            const when = savedAt ? ` from ${this.getTimeAgo(new Date(savedAt))}` : '';
+            text.textContent = `Showing saved data${when} — refreshing…`;
+
+            status.append(spinner, text);
+            container.appendChild(status);
+        }
 
         if (pods.length === 0) {
             const emptyMsg = document.createElement('div');
