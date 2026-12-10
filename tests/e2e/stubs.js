@@ -16,13 +16,17 @@ import {
  *
  * Tests drive this through window.__stylus.
  */
-export async function installStubs(page, { spreadsheet, preferences = null } = {}) {
-    await page.addInitScript(({ seededSpreadsheet, seededPreferences }) => {
+export async function installStubs(page, { spreadsheet, preferences = null, deferHub = false } = {}) {
+    await page.addInitScript(({ seededSpreadsheet, seededPreferences, seededDeferHub }) => {
         const state = {
             spreadsheet: seededSpreadsheet,
             requests: [],
             batchUpdates: [],
             preferences: seededPreferences,
+            // When true, sheet reads are held open so a test can observe what
+            // the screen shows while a hub refresh is still running.
+            deferHub: seededDeferHub,
+            pendingHub: [],
             tokenRequests: 0,
             deferToken: false,
             pendingToken: null,
@@ -44,6 +48,16 @@ export async function installStubs(page, { spreadsheet, preferences = null } = {
 
         const ok = (result) => Promise.resolve({ result });
         const cellKey = (row, col) => `${row}:${col}`;
+
+        // Resolve now, or hold the response until resolveHub() is called.
+        function maybeDefer(produce) {
+            if (!state.deferHub) {
+                return ok(produce());
+            }
+            return new Promise(resolve => {
+                state.pendingHub.push(() => resolve({ result: produce() }));
+            });
+        }
 
         function sheetByTitle(title) {
             return state.spreadsheet.sheets.find(s => s.title === title);
@@ -96,31 +110,81 @@ export async function installStubs(page, { spreadsheet, preferences = null } = {
             return grid;
         }
 
+        // Grid data (the shape spreadsheets.get returns) carries formattedValue
+        // per populated cell; the app only asks for that and hyperlink.
+        function readRowData(sheet, range) {
+            const parsed = parseRange(range);
+            if (!parsed) return [];
+
+            const occupied = Object.keys(sheet.cells)
+                .map(key => parseInt(key.split(':')[0], 10))
+                .filter(row => row > 0);
+            const maxRow = occupied.length ? Math.max(...occupied) : 0;
+            const endRow = parsed.endRow === null ? maxRow : Math.min(parsed.endRow, maxRow);
+
+            const rowData = [];
+            for (let row = parsed.startRow; row <= endRow; row++) {
+                const values = [];
+                for (let col = parsed.startCol; col <= parsed.endCol; col++) {
+                    const cell = sheet.cells[cellKey(row, col + 1)];
+                    values.push(cell === undefined || cell === ''
+                        ? {}
+                        : { formattedValue: String(cell) });
+                }
+                rowData.push({ values });
+            }
+            while (rowData.length && rowData[rowData.length - 1].values.every(v => v.formattedValue === undefined)) {
+                rowData.pop();
+            }
+            return rowData;
+        }
+
         const sheetsApi = {
             spreadsheets: {
                 get: (params) => {
                     state.requests.push({ kind: 'spreadsheets.get', params });
-                    return ok({
-                        properties: { title: state.spreadsheet.title },
-                        sheets: state.spreadsheet.sheets.map(s => ({
-                            properties: {
-                                title: s.title,
-                                sheetId: s.sheetId,
-                                gridProperties: { rowCount: 1000, columnCount: 26 },
-                                hidden: !!s.hidden
-                            }
-                        }))
+                    return maybeDefer(() => {
+                        if (Array.isArray(params.ranges) && params.ranges.length) {
+                            const parsed = parseA1(params.ranges[0]);
+                            const sheet = parsed && sheetByTitle(parsed.title);
+                            if (!sheet) return { sheets: [] };
+                            return {
+                                properties: { title: state.spreadsheet.title },
+                                sheets: [{
+                                    properties: {
+                                        title: sheet.title,
+                                        sheetId: sheet.sheetId,
+                                        gridProperties: { rowCount: 1000, columnCount: 26 },
+                                        hidden: !!sheet.hidden
+                                    },
+                                    data: [{ rowData: readRowData(sheet, params.ranges[0].split('!')[1]) }]
+                                }]
+                            };
+                        }
+                        return {
+                            properties: { title: state.spreadsheet.title },
+                            sheets: state.spreadsheet.sheets.map(s => ({
+                                properties: {
+                                    title: s.title,
+                                    sheetId: s.sheetId,
+                                    gridProperties: { rowCount: 1000, columnCount: 26 },
+                                    hidden: !!s.hidden
+                                }
+                            }))
+                        };
                     });
                 },
                 values: {
                     get: (params) => {
                         state.requests.push({ kind: 'values.get', params });
-                        const parsed = parseA1(params.range);
-                        const sheet = parsed && sheetByTitle(parsed.title);
-                        return ok({
-                            values: sheet ? readGrid(sheet, params.range.split('!')[1]) : [],
-                            range: params.range,
-                            majorDimension: 'ROWS'
+                        return maybeDefer(() => {
+                            const parsed = parseA1(params.range);
+                            const sheet = parsed && sheetByTitle(parsed.title);
+                            return {
+                                values: sheet ? readGrid(sheet, params.range.split('!')[1]) : [],
+                                range: params.range,
+                                majorDimension: 'ROWS'
+                            };
                         });
                     },
                     batchGet: (params) => {
@@ -188,6 +252,14 @@ export async function installStubs(page, { spreadsheet, preferences = null } = {
             },
             getRequests: () => state.requests.slice(),
             getBatchUpdates: () => state.batchUpdates.slice(),
+            // Hold sheet reads open, then release them, so a test can observe
+            // the stale-data cue while a hub refresh is in flight.
+            resolveHub: () => {
+                state.deferHub = false;
+                const pending = state.pendingHub;
+                state.pendingHub = [];
+                pending.forEach(respond => respond());
+            },
             getPreferences: () => state.preferences,
             getTokenRequests: () => state.tokenRequests,
             // Hold the next token response until `resolveToken` is called, so a
@@ -292,7 +364,7 @@ export async function installStubs(page, { spreadsheet, preferences = null } = {
                 return this.getAttribute('data-src');
             }
         });
-    }, { seededSpreadsheet: spreadsheet, seededPreferences: preferences });
+    }, { seededSpreadsheet: spreadsheet, seededPreferences: preferences, seededDeferHub: deferHub });
 }
 
 /** Build a spreadsheet payload from a compact sheet description. */
@@ -394,5 +466,50 @@ export function realPodSpreadsheet({ guruHidden = false } = {}) {
             { title: 'Green Gurus', sheetId: REAL_POD_SHEET_IDS.green, hidden: guruHidden, cells: realPodGuruCells('green') },
             { title: 'metadata', sheetId: REAL_POD_SHEET_IDS.metadata, hidden: true, cells: cellsFromRows(realMetadataRows()) }
         ]
+    });
+}
+
+/**
+ * The monthly hub, modelled the way the live sheet stores it.
+ *
+ * Totals has the real two-row header (Sheet Link spans rows 1-2) and one row
+ * per pod. All Threads has a Raw URL column (N) holding the Discord link as
+ * plain text, which is what lets the app read it with values.get instead of
+ * grid data over the sheet's styled 1,754-row extent.
+ */
+export function realHubSpreadsheet({ pods = null, threads = null } = {}) {
+    const totalsRows = [
+        ['Pod', 'Missing Threads', 'Total Left', 'Discrepancies', 'Incompletes', 'R', 'B', 'G', 'Total Done', 'Total Threads', 'Sheet Link', 'Stylus Link', 'Double Check', ''],
+        ['Total', '0', '0', '0', '0', '0', '0', '0', '0', '0', 'Bonus Sheet Link', 'Bonus Stylus Link'],
+        ...(pods || [
+            ['N II', '0', '0', '0', '0', '0', '0', '0', '0', '0', 'https://docs.google.com/spreadsheets/d/POD_SHEET_ID/edit', 'N II', '', ''],
+            ['N I', '0', '0', '0', '0', '0', '0', '0', '0', '0', '', '', '', '']
+        ])
+    ];
+    const threadRows = [
+        ['Pod', 'Stylus', 'Thread', 'ID#', 'Player 1 (On the Play)', 'Player 2 (On the Draw)', 'Outcome', 'Red Analysis', 'Red Guru', 'Blue Analysis', 'Blue Guru', 'Green Analysis', 'Green Guru', 'Raw URL'],
+        ...(threads || [
+            ['N II', '1', 'LINK', '1', 'Deck A', 'Deck B', '1', '1', 'alice', '1', 'bob', '1', 'carol', 'https://discord.com/channels/1/2'],
+            ['N I', '1', 'LINK', '1', 'Deck A', 'Deck B', '1', '1', 'alice', '1', 'bob', '1', 'carol', 'https://discord.com/channels/3/4']
+        ])
+    ];
+
+    return makeSpreadsheet({
+        title: 'Guru Hub',
+        sheets: [
+            { title: 'Totals', sheetId: 900, cells: cellsFromRows(totalsRows) },
+            { title: 'All Threads', sheetId: 901, cells: cellsFromRows(threadRows) }
+        ]
+    });
+}
+
+/**
+ * Combine modelled spreadsheets into one. The stub does not key sheets by
+ * spreadsheet id, so a pod and its hub can live in the same model.
+ */
+export function mergeSpreadsheets(...spreadsheets) {
+    return makeSpreadsheet({
+        title: spreadsheets[0]?.title || 'Test Pod',
+        sheets: spreadsheets.flatMap(sheet => sheet.sheets)
     });
 }

@@ -23,11 +23,12 @@ function spreadsheet(sheets) {
 }
 
 export class FakeGapi {
-    constructor({ sheets = [], values = {}, valueRanges = {} } = {}) {
+    constructor({ sheets = [], values = {}, valueRanges = {}, gridData = {} } = {}) {
         this.calls = [];
         this.sheetsConfig = sheets;
         this.values = values;               // keyed by `${title}!${range}`
         this.valueRanges = valueRanges;     // ordered responses for batchGet
+        this.gridData = gridData;           // ranged rowData for spreadsheets.get
 
         const valuesApi = {
             get: (params) => this.#record('values.get', params, () => ({
@@ -54,9 +55,21 @@ export class FakeGapi {
             client: {
                 sheets: {
                     spreadsheets: {
-                        get: (params) => this.#record('spreadsheets.get', params, () => ({
-                            result: spreadsheet(this.sheetsConfig)
-                        })),
+                        get: (params) => this.#record('spreadsheets.get', params, () => {
+                            const meta = spreadsheet(this.sheetsConfig);
+                            if (params && Array.isArray(params.ranges) && params.ranges.length) {
+                                const key = params.ranges[0];
+                                const title = /^'?([^'!]+)'?!/.exec(key)?.[1];
+                                const sheet = meta.sheets.find(s => s.properties.title === title) || meta.sheets[0];
+                                return {
+                                    result: {
+                                        ...meta,
+                                        sheets: [{ ...sheet, data: [{ rowData: this.gridData[key] || [] }] }]
+                                    }
+                                };
+                            }
+                            return { result: meta };
+                        }),
                         values: valuesApi,
                         batchUpdate: (params) => this.#record('spreadsheets.batchUpdate', params, () => ({
                             result: { replies: (params.resource.requests || []).map(() => ({})) }

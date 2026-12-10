@@ -27,6 +27,9 @@ export const CONFIG = {
         LAST_LOGIN: 'last_login',
         RECENT_PODS: 'recent_pods',
         RECENT_HUBS: 'recent_hubs',
+        // Last pod list read from each hub, keyed by spreadsheet id. Lets the
+        // home screen render a hub before the Totals read returns.
+        HUB_PODS_CACHE: 'hub_pods_cache',
         // Diagnostic log ring buffer, kept in sessionStorage (not localStorage)
         // so it survives a reload but not a new session.
         DIAGNOSTIC_LOG: 'stylus_diagnostic_log',

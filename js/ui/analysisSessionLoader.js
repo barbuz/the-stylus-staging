@@ -36,7 +36,11 @@ export class AnalysisSessionLoader {
             if (!state.hub) {
                 state.setHub(new HubManager(sheetData.metadata.guruHubLink, sheetData.metadata.podName));
             }
-            state.hub.loadThreads();
+            // Join the renderer's read rather than starting a second one; the
+            // promise is memoised in HubManager.
+            state.hub.getThreads().catch(error => {
+                logger.warn('Failed to prefetch hub threads:', error);
+            });
         }
 
         if (rowNumber !== null && rowNumber > 0) {

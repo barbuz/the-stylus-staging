@@ -45,6 +45,25 @@ takes one analysis per colour (via spread) and compares against
 (majority/tie handling for an even guru count) is deliberately undecided until a
 colour is actually added. Do not add a colour without deciding that policy.
 
+### Hub reads and the saved pod list
+
+The home screen must not wait on the hub spreadsheet to show its pods.
+`HubManager` owns the two hub reads: `Totals` (the pod list) and `All Threads`
+(the Discord links).
+
+- `loadThreads()` / `loadPods()` memoise their in-flight promise, so a caller
+  that starts a read and a renderer that awaits one share a single request.
+  Do not add a call site that bypasses `getThreads()` / `getPods()`.
+- `All Threads` is read with `values.get` over A:N and its plain-text `Raw URL`
+  column. The sheet's grid extent is much larger than its data (thousands of
+  styled empty rows), so a grid read is the fallback only, for older hubs with
+  no `Raw URL`.
+- The pod list is persisted through `js/domain/hubCache.js` (localStorage key
+  `HUB_PODS_CACHE`). `RecentPodsManager` paints that snapshot immediately and
+  refreshes in the background. The cue (`Showing saved data … refreshing…`) is
+  required: without it a guru cannot tell the list may be stale. A failed
+  refresh keeps the saved list and says so; it must not clear the list.
+
 ## App Shell (`js/app/`)
 
 The analysis session's mutable state lives on one object, not on the controller.
@@ -337,6 +356,7 @@ the-stylus/
 │   │   ├── deckNotes.js        # deck-notes parsing/grouping + per-colour statistics
 │   │   ├── diagnosticLog.js    # diagnostic-log formatting + redaction (buffer cap, filename)
 │   │   ├── guruColor.js        # colour registry: fields, sheet names, merged-column layout
+│   │   ├── hubCache.js         # persisted hub pod-list snapshot shape
 │   │   ├── inverseCheck.js     # inverse-error detection helpers
 │   │   ├── matchRows.js        # row model build + find first incomplete/discrepancy/mirror, deck stats
 │   │   ├── recentEntries.js    # recent-pod/hub record shape + legacy sheetId fallback
