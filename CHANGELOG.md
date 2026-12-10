@@ -30,6 +30,13 @@ Compare this file between the two deployments to see what production is missing.
   list stays with a note saying so. Opening a match also reads the hub's thread
   links once instead of twice, and only the rows that actually exist, which
   makes the hub much quicker to load at the start of a session
+- Loading and scoring are much faster. A pod load asks Google Sheets for all its
+  ranges in one request and keeps the tab list for the session, so claiming a
+  deck no longer re-reads it, and starting guruing after the clocks gate re-reads
+  the pod in two requests instead of eight. Scoring a match re-reads the pod in
+  two requests instead of seven. The clocks gate only polls while it is on
+  screen, the scoring buttons no longer wait for the Discord thread link, and
+  Claim deck sends only the matches that are still unclaimed
 
 ## [2026.11] - 2026-11-15
 

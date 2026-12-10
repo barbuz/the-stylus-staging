@@ -21,6 +21,7 @@ import {
     decksToPreload
 } from '../domain/deckNotes.js';
 import { getElement } from '../utils/domUtils.js';
+import { logger } from '../utils/log.js';
 import { DeckNotesView } from '../ui/deckNotesView.js';
 import { CardPresenter } from '../ui/cardPresenter.js';
 import { OverviewTableModal } from '../ui/overviewTableModal.js';
@@ -38,6 +39,14 @@ export class DeckNotesEditor {
         this.notesData = null;
         this.columnMap = {};
         this.entries = [];
+        this._starting = false;
+        this._pullInFlight = false;
+        this._pullFailed = false;
+        this._onVisibilityChange = () => {
+            if (!document.hidden) {
+                this.pullUpdates();
+            }
+        };
         this.values = [];
         this.deckIndex = 0;
         this.sheetTitle = '';
@@ -68,6 +77,8 @@ export class DeckNotesEditor {
      */
     show(notesData, { sheetTitle = '', fromAnalysis = false, startDeckString = null } = {}) {
         this.notesData = notesData;
+        this._starting = false;
+        this._pullFailed = false;
         this.spreadsheetId = this.analysisInterface.state.spreadsheetId || this.spreadsheetId;
         this.sheetTitle = sheetTitle;
         this.fromAnalysis = fromAnalysis;
@@ -106,6 +117,10 @@ export class DeckNotesEditor {
                 this.pullUpdates();
             }
         }, 3000);
+        // Keep the 3s cadence while the guru is on the screen, but do not poll
+        // behind a hidden tab (a locked phone, a switched app) and catch up
+        // immediately when they come back.
+        document.addEventListener('visibilitychange', this._onVisibilityChange);
     }
 
     /** Jump to the entry for a Player 1 deck string, if present. */
@@ -187,7 +202,7 @@ export class DeckNotesEditor {
     }
 
     renderChrome() {
-        const canStart = allClocksFilled(this.entries, this.columnMap);
+        const canStart = !this._starting && allClocksFilled(this.entries, this.columnMap);
         this.view.renderProgress(this.deckIndex, this.entries.length);
         this.view.renderClockProgress(deckNotesProgress(this.entries));
         this.view.renderNavigation({
@@ -247,11 +262,32 @@ export class DeckNotesEditor {
 
     /** Gate action: unhide the guru sheets and enter analysis. */
     async startGuruing() {
+        if (this._starting) {
+            return;
+        }
         if (!allClocksFilled(this.entries, this.columnMap)) {
             this.uiController.showStatus('All goldfish clocks must be filled before guruing can begin.', 'info');
             return;
         }
-        await this.unhideGuruSheets();
+
+        this._starting = true;
+        const startButton = getElement('deck-notes-start-btn');
+        if (startButton) {
+            startButton.disabled = true;
+            startButton.textContent = 'Starting...';
+        }
+
+        try {
+            await this.unhideGuruSheets();
+        } catch (error) {
+            logger.error('Error starting guruing:', error);
+            this.uiController.showStatus(`Error starting guruing: ${error.message}`, 'error');
+            this._starting = false;
+            if (startButton) {
+                startButton.textContent = 'Start guruing';
+            }
+            this.renderChrome();
+        }
     }
 
     close(backToHome = false) {
@@ -269,31 +305,51 @@ export class DeckNotesEditor {
             clearInterval(this._updateInterval);
             this._updateInterval = null;
         }
+        document.removeEventListener('visibilitychange', this._onVisibilityChange);
     }
 
     /** Re-fetch the notes sheet and re-render without losing the current deck. */
     async pullUpdates() {
-        const updated = await this.sheetsAPI.getDeckNotes(this.spreadsheetId, this.notesData);
-        if (!updated?.values?.length) {
+        if (!this.notesData || this._pullInFlight || document.hidden) {
             return;
         }
-        this.notesData = updated;
-        this.values = updated.values;
-        this._regroup();
 
-        // A re-render would tear out an in-progress inline edit, so hold off
-        // while the guru is typing.
-        if (this.view.screen && !isDeckInfoEditing(getElement('deck-notes-deck-info'))) {
-            await this.renderCurrent();
+        this._pullInFlight = true;
+        try {
+            const updated = await this.sheetsAPI.getDeckNotes(this.spreadsheetId, this.notesData);
+            this._pullFailed = false;
+            if (!updated?.values?.length) {
+                return;
+            }
+            this.notesData = updated;
+            this.values = updated.values;
+            this._regroup();
+
+            // A re-render would tear out an in-progress inline edit, so hold off
+            // while the guru is typing.
+            if (this.view.screen && !isDeckInfoEditing(getElement('deck-notes-deck-info'))) {
+                await this.renderCurrent();
+            }
+        } catch (error) {
+            // A poll can fail every 3s while offline; log the first failure of
+            // a streak so the diagnostic buffer keeps the setup lines.
+            if (!this._pullFailed) {
+                this._pullFailed = true;
+                logger.warn('Deck notes refresh failed:', error);
+            }
+        } finally {
+            this._pullInFlight = false;
         }
     }
 
     async unhideGuruSheets() {
         await this.sheetsAPI.unhideGuruSheets(this.spreadsheetId);
-        // Hand off to the analysis session, which will re-fetch the now-visible
-        // sheets and render the scoring screen.
         this.close(false);
 
+        // Re-read the pod before handing off: the gate can stay open for
+        // minutes while other gurus claim and score, so the values fetched at
+        // load may be stale. The metadata read is cached and the ranges go in
+        // one batchGet, so this is two requests rather than a second download.
         const sheetData = await this.sheetsAPI.getSheetData(this.spreadsheetId);
         this.analysisInterface.loadData(sheetData);
     }

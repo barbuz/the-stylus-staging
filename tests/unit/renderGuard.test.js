@@ -67,6 +67,25 @@ test('a stale render does not overwrite a newer row after an await', async () =>
     assert.deepEqual(host.built, ['Deck C'], 'only the newest row is rendered');
 });
 
+test('the scoring buttons paint before the hub thread link resolves', async () => {
+    let release;
+    const threadGate = new Promise(resolve => { release = resolve; });
+    const host = makeRendererHost({ threadGate: { promise: threadGate } });
+    const order = [];
+    host.view.renderButtons = () => order.push('buttons');
+    host.view.buildAnalysisList = () => order.push('analysis');
+
+    const renderer = new AnalysisRowRenderer(host);
+    host.state.setRowIndex(0);
+    const render = renderer.renderRowOutputs(host.state.rows[0]);
+
+    // The thread read is still pending, but the controls are already usable.
+    assert.deepEqual(order, ['buttons']);
+    release();
+    await render;
+    assert.deepEqual(order, ['buttons', 'analysis']);
+});
+
 test('a stale render still lets the newest row render', async () => {
     let releaseFirst;
     const firstGate = new Promise(resolve => { releaseFirst = resolve; });

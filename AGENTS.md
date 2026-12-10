@@ -105,11 +105,43 @@ The analysis session's mutable state lives on one object, not on the controller.
   `render()` / `renderRowOutputs()` / `renderAnalysisDisplay()` must re-check the
   token before writing, and the deck-notes gate shares `CardPresenter`, so keep
   the guard inside it rather than at the call sites.
+- `renderRowOutputs()` paints the outcome and the scoring controls *before* the
+  analysis list awaits its thread link; only the analysis list is deferred.
+  Do not move the buttons back behind that await: it made the controls wait on
+  the network after a score.
 - `EventBus` / `APP_EVENTS` carry the login / logout / signature flow.
   `main.js` subscribes in `setupEventSubscriptions()`; `AuthManager` and
   `GuruSignature` emit and subscribe through the bus they are handed. Handler
   registration in `main.js` is guarded by `_domBound` / `_signatureHandlersBound`
   so it is idempotent.
+
+### Sheet reads, writes and the clocks gate
+
+A pod load must stay cheap: the scoring screen re-fetches on every reload, so
+an extra round trip is felt on every score.
+
+- `GoogleSheetsAPI.getSheetData()` reads the metadata sheet, Deck Notes and
+  every guru window in **one** `values.batchGet`. Keep new pod-wide reads in
+  that request rather than adding a `values.get`; both the fake-gapi unit
+  fixture and the e2e stub support full ranges through `batchGet`.
+- `getSheetMetadata()` caches titles/ids per spreadsheet. `getSheetData()`
+  forces a fresh read so a pod load sees the current tabs; checked writes
+  (`checkedUpdateSheetData`, `clearCell`, `clearCells`, `unhideGuruSheets`)
+  reuse the cache. Do not reintroduce a metadata fetch on every write.
+  `unhideGuruSheets()` updates the cached hidden flags in place.
+- The clocks gate's hand-off deliberately re-fetches the pod: the gate can
+  stay open for minutes while other gurus work, so the values read at load may
+  be stale. That re-fetch is now one metadata read plus one `batchGet`, not a
+  second full download; keep it. `startGuruing()` guards against a double
+  click.
+- The gate polls Deck Notes every 3s while visible. `pullUpdates()` skips
+  while the tab is hidden or a pull is already in flight, and a
+  `visibilitychange` handler pulls once when the guru returns. Keep the 3s
+  cadence while visible; do not lengthen it, because several gurus fill clocks
+  in parallel.
+- Bulk claim sends only rows whose current-colour signature is still empty. A
+  single contested claim reads the winning signature from `result.skipped` and
+  refreshes the row locally instead of reloading the pod.
 
 ### The guru signature
 
@@ -486,10 +518,11 @@ Notes:
   `unhideGuruSheets` is observable and the clocks gate can hand off to analysis.
   A synthetic fixture can seed hidden guru tabs with `realPodSpreadsheet({
   guruHidden: true })`.
-- `values.batchGet` returns one cell per range; parsed A1 columns are 0-based,
-  so it adds 1 when indexing the modelled cells. Keep that offset when adding a
-  reader — an off-by-one here makes `checkedUpdateSheetData`'s precondition fail
-  and silently skips the write.
+- `values.batchGet` returns the full grid for each range, so it serves both the
+  pod's window reads and a checked write's single-cell reads. Parsed A1 columns
+  are 0-based, so it adds 1 when indexing the modelled cells. Keep that offset
+  when adding a reader — an off-by-one here makes `checkedUpdateSheetData`'s
+  precondition fail and silently skips the write.
 - Some tests intentionally document current quirks rather than desired behaviour
   (look for the "Characterization:" comments). Update those deliberately.
 

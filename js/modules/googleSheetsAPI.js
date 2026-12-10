@@ -45,6 +45,10 @@ function buildUserEnteredValue(valueType, value) {
 export class GoogleSheetsAPI {
     constructor(authManager) {
         this.authManager = authManager;
+        // Titles and ids do not change during a session; caching the metadata
+        // keeps every checked write from re-fetching it. getSheetData() forces a
+        // fresh read on each pod load, so the cache cannot outlive a tab change.
+        this.metadataCache = new Map();
     }
 
     /**
@@ -65,16 +69,13 @@ export class GoogleSheetsAPI {
         try {
             await this._requireAuth();
 
-            // Get metadata first to find all sheets
-            const metadata = await this.getSheetMetadata(spreadsheetId);
+            // A pod load always needs the current sheet list, so force a fresh
+            // metadata read instead of trusting the per-write cache.
+            const metadata = await this.getSheetMetadata(spreadsheetId, { force: true });
 
-            // Check for optional metadata sheet and start loading it in parallel
             const metadataSheet = metadata.sheets.find(sheet =>
                 sheet.title.toLowerCase() === 'metadata'
             );
-            const customMetadataPromise = metadataSheet
-                ? this.getCustomMetadata(spreadsheetId, metadataSheet)
-                : Promise.resolve({});
 
             // Only process specific sheets needed for the application
             const requiredSheetNames = ['Deck Notes', ...GURU_COLORS.map(guruSheetName)];
@@ -95,18 +96,39 @@ export class GoogleSheetsAPI {
                 !sheet.title.toLowerCase().includes('deck notes')
             );
 
-            // Process both in parallel
+            const baseGuruSheet = guruSheets.find(sheet =>
+                colourFromSheetTitle(sheet.title) === GURU_COLORS[0]
+            );
+            const metadataRange = metadataSheet ? `'${metadataSheet.title}'!A:C` : null;
+            const deckNotesRange = deckNotesSheet ? `'${deckNotesSheet.title}'!A:E` : null;
+
+            const ranges = [];
+            if (metadataRange) ranges.push(metadataRange);
+            if (deckNotesRange) ranges.push(deckNotesRange);
+            if (baseGuruSheet) {
+                ranges.push(`'${baseGuruSheet.title}'!A1:C1000`);
+                for (const sheet of guruSheets) {
+                    ranges.push(`'${sheet.title}'!E1:F1000`);
+                }
+            }
+
+            // One request for every window the pod needs. Reading them one by
+            // one cost five extra round trips on every load and every reload.
+            const valuesByRange = await this._batchGetValues(spreadsheetId, ranges);
+
             const sheetPromises = [];
-
             if (deckNotesSheet) {
-                sheetPromises.push(this.getDeckNotes(spreadsheetId, deckNotesSheet));
+                sheetPromises.push(this.getDeckNotes(
+                    spreadsheetId,
+                    deckNotesSheet,
+                    'A:E',
+                    valuesByRange.get(deckNotesRange) || []
+                ));
             }
-
             if (guruSheets.length > 0) {
-                sheetPromises.push(this.mergeGuruSheets(spreadsheetId, guruSheets));
+                sheetPromises.push(this.mergeGuruSheets(spreadsheetId, guruSheets, valuesByRange));
             }
 
-            // Wait for all sheet processing to complete
             const allSheetsData = await Promise.all(sheetPromises);
 
             if (guruSheets.length > 0) {
@@ -117,8 +139,13 @@ export class GoogleSheetsAPI {
                 }
             }
 
-            // Wait for custom metadata to finish loading
-            const customMetadata = await customMetadataPromise;
+            const customMetadata = metadataSheet
+                ? await this.getCustomMetadata(
+                    spreadsheetId,
+                    metadataSheet,
+                    valuesByRange.get(metadataRange) || []
+                )
+                : {};
             if (metadataSheet && Object.keys(customMetadata).length > 0) {
                 logger.debug('📋 Found metadata sheet:', customMetadata);
             }
@@ -136,18 +163,39 @@ export class GoogleSheetsAPI {
     }
 
     /**
+     * Read several A1 ranges in one request. The API returns valueRanges in
+     * request order; keying by range keeps callers independent of that detail.
+     */
+    async _batchGetValues(spreadsheetId, ranges) {
+        const valuesByRange = new Map();
+        if (ranges.length === 0) {
+            return valuesByRange;
+        }
+
+        const response = await gapi.client.sheets.spreadsheets.values.batchGet({
+            spreadsheetId,
+            ranges
+        });
+        const valueRanges = response.result.valueRanges || [];
+        ranges.forEach((range, index) => {
+            valuesByRange.set(range, valueRanges[index]?.values || []);
+        });
+        return valuesByRange;
+    }
+
+    /**
      * Fetches custom metadata from a "metadata" sheet.
      * The sheet should have rows with structure: [Variable Name, Checkmark, Value]
      * Returns an object with variable names as keys and their values.
      */
-    async getCustomMetadata(spreadsheetId, metadataSheet) {
+    async getCustomMetadata(spreadsheetId, metadataSheet, prefetchedValues = null) {
         try {
-            const response = await gapi.client.sheets.spreadsheets.values.get({
-                spreadsheetId: spreadsheetId,
-                range: `'${metadataSheet.title}'!A:C`,
-            });
-
-            const values = response.result.values || [];
+            const values = prefetchedValues !== null
+                ? prefetchedValues
+                : ((await gapi.client.sheets.spreadsheets.values.get({
+                    spreadsheetId: spreadsheetId,
+                    range: `'${metadataSheet.title}'!A:C`,
+                })).result.values || []);
             const metadata = {};
 
             // Parse each row (skip header if present)
@@ -183,7 +231,7 @@ export class GoogleSheetsAPI {
         }
     }
 
-    async mergeGuruSheets(spreadsheetId, guruSheets) {
+    async mergeGuruSheets(spreadsheetId, guruSheets, prefetchedValues = null) {
         // Sort sheets into colour order (Red, Blue, Green) so the merge is stable.
         const sortedSheets = [...guruSheets].sort((a, b) =>
             GURU_COLORS.indexOf(colourFromSheetTitle(a.title)) -
@@ -199,33 +247,35 @@ export class GoogleSheetsAPI {
             throw new Error('Red Gurus sheet not found');
         }
 
+        const readRange = (range) => {
+            if (prefetchedValues) {
+                return Promise.resolve(prefetchedValues.get(range) || []);
+            }
+            return gapi.client.sheets.spreadsheets.values.get({
+                spreadsheetId,
+                range
+            }).then(response => response.result.values || []);
+        };
+
         // Run all queries in parallel for maximum performance
         const allPromises = [
             // Base data query (A:C from the base sheet, excluding outcome column D)
-            gapi.client.sheets.spreadsheets.values.get({
-                spreadsheetId,
-                range: `'${baseGuruSheet.title}'!A1:C1000`,
-            }),
+            readRange(`'${baseGuruSheet.title}'!A1:C1000`),
             // Analysis and signature queries for all guru sheets
             ...sortedSheets.map(async (sheet) => {
                 const colour = colourFromSheetTitle(sheet.title);
-
-                const response = await gapi.client.sheets.spreadsheets.values.get({
-                    spreadsheetId,
-                    range: `'${sheet.title}'!E1:F1000`, // Only columns E and F (analysis and signature)
-                });
+                const values = await readRange(`'${sheet.title}'!E1:F1000`);
 
                 return {
                     colour,
                     sheetId: sheet.sheetId,
-                    values: response.result.values || []
+                    values
                 };
             })
         ];
 
         // Wait for all queries to complete
-        const [baseResponse, ...guruResults] = await Promise.all(allPromises);
-        const baseValues = baseResponse.result.values || [];
+        const [baseValues, ...guruResults] = await Promise.all(allPromises);
 
         // Organize guru results by colour
         const guruData = {};
@@ -358,19 +408,21 @@ export class GoogleSheetsAPI {
      * Fetches the data from the Deck Notes sheet for the given spreadsheet ID.
      * Returns an object with title, sheetId, values, range, majorDimension, and columnMapping.
      */
-    async getDeckNotes(spreadsheetId, deckNotesSheet, range = 'A:E') {
+    async getDeckNotes(spreadsheetId, deckNotesSheet, range = 'A:E', prefetchedValues = null) {
         try {
-            const response = await gapi.client.sheets.spreadsheets.values.get({
-                spreadsheetId: spreadsheetId,
-                range: `'${deckNotesSheet.title}'!${range}`,
-            });
+            const values = prefetchedValues !== null
+                ? prefetchedValues
+                : ((await gapi.client.sheets.spreadsheets.values.get({
+                    spreadsheetId: spreadsheetId,
+                    range: `'${deckNotesSheet.title}'!${range}`,
+                })).result.values || []);
 
             return {
                 title: deckNotesSheet.title,
                 sheetId: deckNotesSheet.sheetId,
-                values: response.result.values || [],
-                range: response.result.range,
-                majorDimension: response.result.majorDimension,
+                values,
+                range: `'${deckNotesSheet.title}'!${range}`,
+                majorDimension: 'ROWS',
                 columnMapping: this.getColumnMapping(deckNotesSheet.title)
             };
         } catch (error) {
@@ -583,15 +635,20 @@ export class GoogleSheetsAPI {
         }
     }
 
-    async getSheetMetadata(spreadsheetId) {
+    async getSheetMetadata(spreadsheetId, { force = false } = {}) {
+        if (!force && this.metadataCache.has(spreadsheetId)) {
+            return this.metadataCache.get(spreadsheetId);
+        }
+
         try {
             await this._requireAuth();
 
             const response = await gapi.client.sheets.spreadsheets.get({
                 spreadsheetId,
+                fields: 'properties.title,sheets.properties'
             });
 
-            return {
+            const metadata = {
                 title: response.result.properties.title,
                 spreadsheetId: spreadsheetId,
                 sheets: response.result.sheets.map(sheet => ({
@@ -601,6 +658,8 @@ export class GoogleSheetsAPI {
                     hidden: !!sheet.properties.hidden
                 }))
             };
+            this.metadataCache.set(spreadsheetId, metadata);
+            return metadata;
         } catch (error) {
             logger.error('API Error:', error);
             throw new Error(error.message || 'Failed to fetch sheet metadata');
@@ -656,6 +715,9 @@ export class GoogleSheetsAPI {
         }));
         // Send batch update
         const response = await this.batchUpdate(spreadsheetId, requests);
+        // Keep the cached metadata in step: these entries are the cache's own
+        // objects, so the next checked write sees the sheets as visible.
+        guruSheets.forEach(sheet => { sheet.hidden = false; });
         return response;
     }
 
