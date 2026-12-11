@@ -302,23 +302,34 @@ export class AnalysisActions {
                 guruSheetIds: this.mergedGuruSheetIds
             });
 
-            let actuallyClaimed = 0;
-            if (result && result.updatedCells) {
-                rowsToClaim.forEach((row) => {
-                    const match = state.rows.find(r => r.originalRowIndex === row.originalRowIndex && r.sheetId === row.sheetId);
-                    if (!match) return;
-                    const skipped = result.skipped && result.skipped.find(s => s.row === row.originalRowIndex + 1);
-                    if (skipped) {
-                        setColourSignature(match, state.guruColor, skipped.currentValue);
-                    } else {
-                        setColourSignature(match, state.guruColor, state.signature);
-                        actuallyClaimed++;
-                    }
-                });
+            if (!result || (result.skippedCells > 0 && !result.skipped?.length)) {
+                // The write succeeded but did not report which cells changed;
+                // fall back to a fresh read rather than guessing.
+                await host.reload();
+                return;
             }
 
-            const alreadyClaimedNote = alreadyClaimed > 0
-                ? ` (${alreadyClaimed} already claimed)`
+            // Apply skipped winners even when updatedCells is 0: that is the
+            // case where every row was already claimed by another guru, and it
+            // is exactly when the screen must stop showing them as unclaimed.
+            const skippedByRow = new Map(
+                (result.skipped || []).map(item => [item.row, item.currentValue])
+            );
+            let actuallyClaimed = 0;
+            rowsToClaim.forEach((row) => {
+                const match = state.rows.find(r => r.originalRowIndex === row.originalRowIndex && r.sheetId === row.sheetId);
+                if (!match) return;
+                if (skippedByRow.has(row.originalRowIndex + 1)) {
+                    setColourSignature(match, state.guruColor, skippedByRow.get(row.originalRowIndex + 1));
+                } else {
+                    setColourSignature(match, state.guruColor, state.signature);
+                    actuallyClaimed++;
+                }
+            });
+
+            const skippedNow = rowsToClaim.length - actuallyClaimed;
+            const alreadyClaimedNote = (alreadyClaimed + skippedNow) > 0
+                ? ` (${alreadyClaimed + skippedNow} already claimed)`
                 : '';
             host.uiController.showStatus(
                 `Claimed ${actuallyClaimed} of ${rowsToClaim.length} matches for this deck${alreadyClaimedNote}.`,

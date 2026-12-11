@@ -38,6 +38,12 @@ Compare this file between the two deployments to see what production is missing.
   screen, the scoring buttons no longer wait for the Discord thread link, and
   Claim deck sends only the matches that are still unclaimed
 
+### Fixed
+
+- Claiming a deck now updates the screen when the matches were already claimed
+  by another guru. It previously left them showing as unclaimed until the next
+  reload
+
 ## [2026.11] - 2026-11-15
 
 Monthly promotion to production. It carries the session-lifecycle fixes (silent

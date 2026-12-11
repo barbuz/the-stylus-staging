@@ -171,6 +171,33 @@ test('claimDeckRows writes nothing when every match is already claimed', async (
     assert.equal(host.events.includes('refreshCurrentRow'), false, 'no re-render either');
 });
 
+test('claimDeckRows applies skipped winners even when no row was claimed', async () => {
+    const sheetData = makeSheetData({ guruRows: [
+        ['1', 'Deck A', 'Deck B', '', '', '', '', '', ''],
+        ['2', 'Deck A', 'Deck C', '', '', '', '', '', '']
+    ] });
+
+    const host = makeHost({ sheetData });
+    host.writer.claimRows = async () => ({
+        success: true,
+        updatedCells: 0,
+        skippedCells: 2,
+        skipped: [
+            { row: 2, col: 5, currentValue: 'bob' },
+            { row: 3, col: 5, currentValue: 'carol' }
+        ]
+    });
+    host.parseSheets(sheetData);
+    host.state.setRowIndex(0);
+
+    await new AnalysisActions(host).claimDeckRows();
+
+    assert.equal(host.state.rows[0].redSignature, 'bob', 'the first winner is shown');
+    assert.equal(host.state.rows[1].redSignature, 'carol', 'the second winner is shown');
+    assert.ok(host.events.includes('refreshCurrentRow'), 'the row is refreshed locally');
+    assert.equal(host.events.includes('reload'), false, 'no pod re-fetch is needed');
+});
+
 test('a contested claim uses the write result instead of reloading', async () => {
     const sheetData = makeSheetData({ guruRows: [
         ['1', 'Deck A', 'Deck B', '', '', '', '', '', '']
