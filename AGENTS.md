@@ -139,9 +139,10 @@ an extra round trip is felt on every score.
   `visibilitychange` handler pulls once when the guru returns. Keep the 3s
   cadence while visible; do not lengthen it, because several gurus fill clocks
   in parallel.
-- Bulk claim sends only rows whose current-colour signature is still empty. A
-  single contested claim reads the winning signature from `result.skipped` and
-  refreshes the row locally instead of reloading the pod.
+- Bulk claim sends only rows whose current-colour signature is still empty. It
+  must apply `result.skipped` even when `updatedCells` is 0; that is the
+  all-taken case. A single contested claim reads the winning signature from
+  `result.skipped` and refreshes the row locally instead of reloading the pod.
 
 ### The guru signature
 
