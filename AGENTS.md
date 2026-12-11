@@ -140,9 +140,8 @@ an extra round trip is felt on every score.
   cadence while visible; do not lengthen it, because several gurus fill clocks
   in parallel.
 - Bulk claim sends only rows whose current-colour signature is still empty. It
-  must apply `result.skipped` even when `updatedCells` is 0: that is the
-  all-taken case, and skipping the update is what left rows showing as
-  unclaimed. A single contested claim reads the winning signature from
+  must apply `result.skipped` even when `updatedCells` is 0; that is the
+  all-taken case. A single contested claim reads the winning signature from
   `result.skipped` and refreshes the row locally instead of reloading the pod.
 
 ### The guru signature
