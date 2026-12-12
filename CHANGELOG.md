@@ -25,11 +25,12 @@ Compare this file between the two deployments to see what production is missing.
 ### Changed
 
 - A month's hub opens from its saved pod list straight away and refreshes in
-  the background. While that refresh runs the list says it is showing saved
-  data, so you know it may be out of date, and if the refresh fails the saved
-  list stays with a note saying so. Opening a match also reads the hub's thread
-  links once instead of twice, and only the rows that actually exist, which
-  makes the hub much quicker to load at the start of a session
+  the background. While that refresh runs each pod tile shows its own spinner,
+  so you know the list may be out of date without the rest of the grid moving,
+  and if the refresh fails the saved list stays with a stale marker on each
+  tile. Opening a match also reads the hub's thread links once instead of twice,
+  and only the rows that actually exist, which makes the hub much quicker to
+  load at the start of a session
 - Loading and scoring are much faster. A pod load asks Google Sheets for all its
   ranges in one request and keeps the tab list for the session, so claiming a
   deck no longer re-reads it, and starting guruing after the clocks gate re-reads

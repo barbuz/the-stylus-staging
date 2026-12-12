@@ -533,10 +533,7 @@ export class RecentPodsManager {
 
         const stored = hubManager.getStoredPods();
         if (stored) {
-            this.insertPodsList(hub, hubElement, stored.pods, {
-                savedAt: stored.fetchedAt,
-                refreshing: true
-            });
+            this.insertPodsList(hub, hubElement, stored.pods, { refreshing: true });
 
             try {
                 const pods = await hubManager.loadPods();
@@ -606,15 +603,61 @@ export class RecentPodsManager {
         );
     }
 
-    /** Turn the refresh cue into a "could not refresh" note. */
+    /** Replace each tile's spinner with a "could not refresh" marker. */
     markPodsStale(hubElement, savedAt) {
         const podsList = hubElement.nextElementSibling;
-        const status = podsList?.querySelector?.('.hub-pods-refresh-status');
-        if (!status) {
+        if (!podsList?.classList?.contains('hub-pods-list')) {
             return;
         }
-        status.classList.add('is-error');
-        status.textContent = `Could not refresh — showing saved data from ${this.getTimeAgo(new Date(savedAt))}`;
+        const message = `Could not refresh — showing saved data from ${this.getTimeAgo(new Date(savedAt))}`;
+        podsList.querySelectorAll('.hub-pod-item, .hub-pod-missing').forEach(item => {
+            item.removeAttribute('aria-busy');
+            item.querySelector('.hub-pod-refresh-indicator')?.remove();
+            if (item.querySelector('.hub-pod-stale-indicator')) {
+                return;
+            }
+            const indicator = document.createElement('span');
+            indicator.className = 'hub-pod-stale-indicator';
+            indicator.title = message;
+            indicator.setAttribute('role', 'img');
+            indicator.setAttribute('aria-label', message);
+            indicator.textContent = '⚠';
+            item.appendChild(indicator);
+        });
+    }
+
+    /** Add or remove the per-tile reloading spinner on the visible list. */
+    setPodsRefreshing(hubElement, refreshing) {
+        const podsList = hubElement.nextElementSibling;
+        if (!podsList?.classList?.contains('hub-pods-list')) {
+            return;
+        }
+        podsList.querySelectorAll('.hub-pod-item, .hub-pod-missing').forEach(item => {
+            const existing = item.querySelector('.hub-pod-refresh-indicator');
+            if (!refreshing) {
+                item.removeAttribute('aria-busy');
+                existing?.remove();
+                return;
+            }
+            if (existing) {
+                return;
+            }
+            item.setAttribute('aria-busy', 'true');
+            item.appendChild(this.createRefreshIndicator());
+        });
+    }
+
+    createRefreshIndicator() {
+        const indicator = document.createElement('span');
+        indicator.className = 'hub-pod-refresh-indicator';
+        indicator.title = 'Refreshing';
+
+        const spinner = document.createElement('span');
+        spinner.className = 'hub-pods-spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+
+        indicator.appendChild(spinner);
+        return indicator;
     }
 
     showHubError(hubElement, message) {
@@ -644,6 +687,7 @@ export class RecentPodsManager {
                 refreshBtn.classList.add('refreshing');
                 refreshBtn.disabled = true;
             }
+            this.setPodsRefreshing(hubElement, true);
 
             const pods = await this.getHubManager(hub).loadPods();
 
@@ -656,6 +700,7 @@ export class RecentPodsManager {
             logger.error('Error refreshing hub:', error);
             this.showHubError(hubElement, `Error refreshing hub: ${error.message}`);
         } finally {
+            this.setPodsRefreshing(hubElement, false);
             if (refreshBtn) {
                 refreshBtn.classList.remove('refreshing');
                 refreshBtn.disabled = false;
@@ -668,30 +713,12 @@ export class RecentPodsManager {
      * @param {Array} pods - Array of pod objects from hub
      * @param {Object} hub - Hub data
      * @param {Object} options
-     * @param {number} [options.savedAt] - when the shown data was fetched
      * @param {boolean} [options.refreshing] - a background read is running
      * @returns {HTMLElement} Pods list container
      */
-    createHubPodsList(pods, hub, { savedAt = null, refreshing = false } = {}) {
+    createHubPodsList(pods, hub, { refreshing = false } = {}) {
         const container = document.createElement('div');
         container.className = 'hub-pods-list';
-
-        if (refreshing) {
-            const status = document.createElement('div');
-            status.className = 'hub-pods-refresh-status';
-            status.setAttribute('role', 'status');
-
-            const spinner = document.createElement('span');
-            spinner.className = 'hub-pods-spinner';
-            spinner.setAttribute('aria-hidden', 'true');
-
-            const text = document.createElement('span');
-            const when = savedAt ? ` from ${this.getTimeAgo(new Date(savedAt))}` : '';
-            text.textContent = `Showing saved data${when} — refreshing…`;
-
-            status.append(spinner, text);
-            container.appendChild(status);
-        }
 
         if (pods.length === 0) {
             const emptyMsg = document.createElement('div');
@@ -738,6 +765,11 @@ export class RecentPodsManager {
                     <div class="hub-pod-meta">${statusText}</div>
                 </div>
             `;
+
+            if (refreshing) {
+                podItem.setAttribute('aria-busy', 'true');
+                podItem.appendChild(this.createRefreshIndicator());
+            }
 
             container.appendChild(podItem);
         });

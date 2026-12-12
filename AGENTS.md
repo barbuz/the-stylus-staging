@@ -60,9 +60,10 @@ The home screen must not wait on the hub spreadsheet to show its pods.
   no `Raw URL`.
 - The pod list is persisted through `js/domain/hubCache.js` (localStorage key
   `HUB_PODS_CACHE`). `RecentPodsManager` paints that snapshot immediately and
-  refreshes in the background. The cue (`Showing saved data … refreshing…`) is
-  required: without it a guru cannot tell the list may be stale. A failed
-  refresh keeps the saved list and says so; it must not clear the list.
+  refreshes in the background. The cue is per-tile: each saved pod tile carries
+  its own spinner while the refresh runs, so the cue stays attached to the tile
+  and does not shift the grid. A failed refresh keeps the saved list and replaces
+  each spinner with a stale marker; it must not clear the list.
 
 ## App Shell (`js/app/`)
 

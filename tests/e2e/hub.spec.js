@@ -62,7 +62,7 @@ async function signIn(page) {
 }
 
 test.describe('monthly hub loading', () => {
-    test('shows saved pods immediately and clears the cue when the refresh lands', async ({ page }) => {
+    test('shows saved pods with per-tile spinners and clears them when the refresh lands', async ({ page }) => {
         await isolateNetwork(page);
 
         const spreadsheet = mergeSpreadsheets(
@@ -88,16 +88,44 @@ test.describe('monthly hub loading', () => {
         await page.goto('/index.html');
         await signIn(page);
 
-        // The saved list paints while the network read is still held open.
+        // The saved list paints while the network read is still held open,
+        // with each tile showing its own spinner instead of a shifting banner.
         await expect(page.locator('.recent-hub-item').first()).toHaveClass(/expanded/);
         await expect(page.locator('.hub-pod-name')).toHaveText([SAVED_POD_NAME]);
-        await expect(page.locator('.hub-pods-refresh-status')).toContainText('Showing saved data');
-        await expect(page.locator('.hub-pods-refresh-status')).toContainText('refreshing');
+        await expect(page.locator('.hub-pod-item .hub-pods-spinner')).toHaveCount(1);
+        await expect(page.locator('.hub-pod-item')).toHaveAttribute('aria-busy', 'true');
+        await expect(page.locator('.hub-pods-refresh-status')).toHaveCount(0);
 
         await page.evaluate(() => window.__stylus.resolveHub());
 
-        await expect(page.locator('.hub-pods-refresh-status')).toHaveCount(0);
+        await expect(page.locator('.hub-pods-spinner')).toHaveCount(0);
+        await expect(page.locator('.hub-pod-item[aria-busy]')).toHaveCount(0);
         await expect(page.locator('.hub-pod-name')).toHaveText(['Novice II', 'Aspirant I']);
+    });
+
+    test('keeps saved pods and marks them stale when the refresh fails', async ({ page }) => {
+        await isolateNetwork(page);
+
+        await installStubs(page, {
+            spreadsheet: mergeSpreadsheets(realPodSpreadsheet(), realHubSpreadsheet()),
+            failHub: true,
+            preferences: {
+                guruSignature: 'Oophies',
+                recentPods: [],
+                recentHubs: [recentHub()]
+            }
+        });
+        await seedHubCache(page);
+        await page.goto('/index.html');
+        await signIn(page);
+
+        await expect(page.locator('.hub-pod-name')).toHaveText([SAVED_POD_NAME]);
+        await expect(page.locator('.hub-pods-spinner')).toHaveCount(0);
+        await expect(page.locator('.hub-pod-stale-indicator')).toHaveCount(1);
+        await expect(page.locator('.hub-pod-stale-indicator')).toHaveAttribute(
+            'title',
+            /Could not refresh — showing saved data/
+        );
     });
 
     test('reads All Threads from the Raw URL column once', async ({ page }) => {
