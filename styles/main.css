@@ -662,18 +662,22 @@ section h2, .login-section h2 {
     font-weight: 600;
 }
 
-.hub-pods-refresh-status {
-    grid-column: 1 / -1;
+.hub-pod-refresh-indicator {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
     display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 2px 4px;
-    color: var(--muted-2);
-    font-size: 13px;
+    pointer-events: none;
 }
 
-.hub-pods-refresh-status.is-error {
-    color: var(--danger-text);
+.hub-pod-stale-indicator {
+    position: absolute;
+    right: 8px;
+    bottom: 6px;
+    color: var(--warning-text);
+    font-size: 13px;
+    line-height: 1;
+    cursor: help;
 }
 
 .hub-pods-spinner {

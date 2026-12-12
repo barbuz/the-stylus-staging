@@ -16,8 +16,8 @@ import {
  *
  * Tests drive this through window.__stylus.
  */
-export async function installStubs(page, { spreadsheet, preferences = null, deferHub = false } = {}) {
-    await page.addInitScript(({ seededSpreadsheet, seededPreferences, seededDeferHub }) => {
+export async function installStubs(page, { spreadsheet, preferences = null, deferHub = false, failHub = false } = {}) {
+    await page.addInitScript(({ seededSpreadsheet, seededPreferences, seededDeferHub, seededFailHub }) => {
         const state = {
             spreadsheet: seededSpreadsheet,
             requests: [],
@@ -26,6 +26,8 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
             // When true, sheet reads are held open so a test can observe what
             // the screen shows while a hub refresh is still running.
             deferHub: seededDeferHub,
+            // When true, sheet reads reject so a test can observe the failure cue.
+            failHub: seededFailHub,
             pendingHub: [],
             tokenRequests: 0,
             deferToken: false,
@@ -51,6 +53,9 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
 
         // Resolve now, or hold the response until resolveHub() is called.
         function maybeDefer(produce) {
+            if (state.failHub) {
+                return Promise.reject(new Error('Hub read failed'));
+            }
             if (!state.deferHub) {
                 return ok(produce());
             }
@@ -364,7 +369,7 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
                 return this.getAttribute('data-src');
             }
         });
-    }, { seededSpreadsheet: spreadsheet, seededPreferences: preferences, seededDeferHub: deferHub });
+    }, { seededSpreadsheet: spreadsheet, seededPreferences: preferences, seededDeferHub: deferHub, seededFailHub: failHub });
 }
 
 /** Build a spreadsheet payload from a compact sheet description. */
