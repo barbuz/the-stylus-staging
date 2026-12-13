@@ -84,3 +84,22 @@ test.describe('Sign-in failures do not strand the guru', () => {
         await expect(page.locator('#status-message')).toHaveText(/sign-in did not complete/i);
     });
 });
+
+test.describe('Sign-in popup', () => {
+    test('the popup returns a token and completes the normal login', async ({ page }) => {
+        await bootLogin(page);
+        await page.evaluate(() => window.__stylus.popupToken());
+
+        const popupPromise = page.waitForEvent('popup');
+        await page.locator('#login-btn').click();
+        const popup = await popupPromise;
+
+        // A real popup window opened from the sign-in click. Allow returns the
+        // token through the token client's callback, as GIS does.
+        await expect(popup).toHaveTitle('Mock Google sign-in');
+        await popup.locator('#allow').click();
+
+        await expect(page.locator('#sheet-url')).toBeVisible();
+        await expect(page.locator('#login-section')).toBeHidden();
+    });
+});

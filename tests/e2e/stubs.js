@@ -37,7 +37,10 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
             tokenError: null,
             // When true, a token request does nothing at all — the popup opens
             // but never reports back (the installed-app hang).
-            tokenSilent: false
+            tokenSilent: false,
+            // When true, the next token request opens a real popup window and
+            // returns a token when its Allow button is clicked.
+            tokenPopup: false
         };
 
         // Disable the service worker entirely: its controllerchange handler
@@ -282,6 +285,9 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
             // Make token requests do nothing, so a test can prove the backstop
             // releases the button when the popup never reports back.
             silenceToken: () => { state.tokenSilent = true; },
+            // Open a real popup window for the next token request; its Allow
+            // button returns a token through the client callback.
+            popupToken: () => { state.tokenPopup = true; },
             reset() { state.requests = []; state.batchUpdates = []; }
         };
 
@@ -335,6 +341,30 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
                                 if (typeof opts.error_callback === 'function') {
                                     opts.error_callback({ type });
                                 }
+                                return;
+                            }
+                            if (state.tokenPopup) {
+                                state.tokenPopup = false;
+                                // A real popup window, so the test exercises the
+                                // opener/callback path the app depends on rather
+                                // than resolving the token in place.
+                                const popup = window.open('', 'stylus-oauth-popup', 'width=480,height=600');
+                                if (!popup) {
+                                    if (typeof opts.error_callback === 'function') {
+                                        opts.error_callback({ type: 'popup_failed_to_open' });
+                                    }
+                                    return;
+                                }
+                                popup.document.title = 'Mock Google sign-in';
+                                popup.document.body.innerHTML =
+                                    '<h1>Mock Google sign-in</h1><button id="allow">Allow</button>';
+                                popup.document.getElementById('allow').addEventListener('click', () => {
+                                    if (opts && typeof opts.callback === 'function') {
+                                        opts.callback({ access_token: 'test-access-token', expires_in: 3600 });
+                                    }
+                                    // Let the click action finish before closing.
+                                    setTimeout(() => popup.close(), 0);
+                                });
                                 return;
                             }
                             const respond = () => {
