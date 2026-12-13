@@ -475,7 +475,7 @@ add a runtime dependency or reference test files from `index.html`/`sw.js`.
 
 ```bash
 npm install                    # installs Playwright (dev only)
-npm run test:e2e:install       # one-time Chromium download
+npm run test:e2e:install       # one-time Chromium + Firefox download
 npm test                       # unit + e2e
 npm run test:unit              # node:test only (fast, no browser)
 npm run test:e2e               # Playwright only
@@ -495,12 +495,18 @@ npm run test:e2e               # Playwright only
   CONTRACT or ACCIDENT) so a behaviour change shows up as a test diff. Read the
   header before changing one of its expectations.
 
-**E2E tests** (`tests/e2e/`): Playwright drives the real app in Chromium over
-`python -m http.server`. `tests/e2e/stubs.js` installs an in-browser model of a
-spreadsheet plus stubs for `gapi`, Google Identity Services, Drive appData and
-Scryfall images. The Google CDN scripts and OpenID endpoints are blocked by
-`page.route`. Tests assert on real cells written by the app, which is what
-catches off-by-one/column-mapping regressions.
+**E2E tests** (`tests/e2e/`): Playwright drives the real app in Chromium and
+Firefox over `python -m http.server`. `tests/e2e/stubs.js` installs an
+in-browser model of a spreadsheet plus stubs for `gapi`, Google Identity
+Services, Drive appData and Scryfall images. The Google CDN scripts and OpenID
+endpoints are blocked by `page.route`. Tests assert on real cells written by the
+app, which is what catches off-by-one/column-mapping regressions.
+
+`playwright.config.js` defines one project per engine, and both run as gates:
+the app ships to Firefox users, and a Chromium-only run cannot catch a
+Firefox-only regression. Playwright's Firefox is its own patched build, so it
+is a close proxy for stock Firefox, not an exact one. Do not drop either
+project to shorten CI without deciding the compatibility trade-off.
 
 Notes:
 - The stub disables `navigator.serviceWorker`; otherwise its `controllerchange`
@@ -636,6 +642,11 @@ part that is *not* unlimited, even here. Consequences for the test workflow:
   `if-no-files-found: ignore`.
 - Avoid larger runners. They are always charged, even for public repositories or
   when plan quota is unused.
+- The two-engine e2e run is the main wall-clock cost: Firefox adds a ~110 MB
+  browser download (plus shared system libraries) and roughly doubles the e2e
+  phase. Both stay inside the free public-repo runner allowance, so the cost is
+  feedback time, not money. If that ever needs trimming, run Firefox only on
+  pull requests or as a separate job rather than dropping the project.
 
 Traces capture request and response bodies verbatim. That is fine while the E2E
 suite runs against synthetic stubs, but pointing it at a real spreadsheet would

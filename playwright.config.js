@@ -7,6 +7,14 @@ export default defineConfig({
     timeout: 30000,
     fullyParallel: true,
     reporter: [['list']],
+    // Both engines are gates. The app ships to Firefox users, and a Chromium
+    // run cannot catch a Firefox-only regression. Playwright's Firefox is its
+    // own patched build, so it is a close proxy for stock Firefox, not an
+    // exact one.
+    projects: [
+        { name: 'chromium', use: { browserName: 'chromium' } },
+        { name: 'firefox', use: { browserName: 'firefox' } }
+    ],
     use: {
         baseURL: `http://127.0.0.1:${PORT}`,
         trace: 'retain-on-failure'
