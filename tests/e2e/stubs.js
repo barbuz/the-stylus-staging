@@ -43,12 +43,40 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
             tokenPopup: false
         };
 
-        // Disable the service worker entirely: its controllerchange handler
-        // reloads the page mid-test, and offline caching is irrelevant here.
+        // Replace the service worker with an inert fake. The real worker's
+        // controllerchange handler used to reload the page mid-test; the fake
+        // lets a test dispatch that event deliberately and prove the app does
+        // not reload under an open sign-in popup.
+        const swListeners = new Map();
+        const fakeServiceWorker = {
+            controller: null,
+            addEventListener(type, handler) {
+                const handlers = swListeners.get(type) || [];
+                handlers.push(handler);
+                swListeners.set(type, handlers);
+            },
+            removeEventListener(type, handler) {
+                const handlers = swListeners.get(type) || [];
+                swListeners.set(type, handlers.filter(h => h !== handler));
+            },
+            register() {
+                return Promise.resolve({
+                    scope: '/',
+                    addEventListener() {},
+                    installing: null,
+                    waiting: null,
+                    active: null
+                });
+            }
+        };
         try {
-            delete Navigator.prototype.serviceWorker;
+            Object.defineProperty(Navigator.prototype, 'serviceWorker', {
+                configurable: true,
+                get: () => fakeServiceWorker
+            });
         } catch (e) {
-            // Non-configurable in some engines; the reload guard below still applies.
+            // Non-configurable in some engines; the app then behaves as if the
+            // browser has no service worker support.
         }
 
         const ok = (result) => Promise.resolve({ result });
@@ -288,6 +316,11 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
             // Open a real popup window for the next token request; its Allow
             // button returns a token through the client callback.
             popupToken: () => { state.tokenPopup = true; },
+            // Fire the controllerchange event the app listens for, so a test
+            // can prove a new worker does not reload the page.
+            dispatchControllerChange: () => {
+                (swListeners.get('controllerchange') || []).forEach(handler => handler(new Event('controllerchange')));
+            },
             reset() { state.requests = []; state.batchUpdates = []; }
         };
 

@@ -39,6 +39,13 @@ Compare this file between the two deployments to see what production is missing.
   screen, the scoring buttons no longer wait for the Discord thread link, and
   Claim deck sends only the matches that are still unclaimed
 
+### Fixed
+
+- A new service worker no longer reloads the page mid-session. The reload could
+  orphan Google's sign-in popup in Firefox and leave it stuck open, and it could
+  interrupt a match you were scoring. The update applies on your next visit
+  instead
+
 ## [2026.11] - 2026-11-15
 
 Monthly promotion to production. It carries the session-lifecycle fixes (silent

@@ -509,8 +509,12 @@ is a close proxy for stock Firefox, not an exact one. Do not drop either
 project to shorten CI without deciding the compatibility trade-off.
 
 Notes:
-- The stub disables `navigator.serviceWorker`; otherwise its `controllerchange`
-  handler reloads the page mid-test.
+- The stub replaces `navigator.serviceWorker` with an inert fake, so a test can
+  dispatch `controllerchange` through
+  `window.__stylus.dispatchControllerChange()` and prove the app does not reload
+  the page under an open sign-in popup. Do not reload from `controllerchange`:
+  the reload orphans an open Google sign-in popup (Firefox leaves it stuck) and
+  can interrupt a scoring session. The new shell applies on the next load.
 - Keep fixtures shaped like the real API payloads (ragged rows, header row at
   range index 0) so parsing paths stay honest.
 - The stub's token client resolves synchronously by default, which hides any

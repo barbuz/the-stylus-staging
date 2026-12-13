@@ -545,10 +545,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Register service worker for PWA functionality
     if ('serviceWorker' in navigator) {
-        // Listen for the controlling service worker changing (global listener)
+        // A new worker claims the page when it activates. Do not reload here:
+        // the reload orphans an open Google sign-in popup (Firefox leaves it
+        // stuck open) and can interrupt a scoring session. The new shell is
+        // picked up on the next load.
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-            logger.debug('🔄 Service worker controller changed, reloading...');
-            window.location.reload();
+            logger.debug('🔄 Service worker controller changed; update applies on next load');
         });
 
         window.addEventListener('load', () => {

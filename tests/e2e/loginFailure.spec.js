@@ -102,4 +102,25 @@ test.describe('Sign-in popup', () => {
         await expect(page.locator('#sheet-url')).toBeVisible();
         await expect(page.locator('#login-section')).toBeHidden();
     });
+
+    test('a service worker update does not reload the page under the open popup', async ({ page }) => {
+        await bootLogin(page);
+        await page.evaluate(() => window.__stylus.popupToken());
+
+        const popupPromise = page.waitForEvent('popup');
+        await page.locator('#login-btn').click();
+        const popup = await popupPromise;
+
+        // A new worker claiming the page used to reload it here, which orphaned
+        // the Google popup in Firefox and left it stuck open.
+        await page.evaluate(() => {
+            window.__reloadMarker = 'alive';
+            window.__stylus.dispatchControllerChange();
+        });
+        await page.waitForTimeout(300);
+        expect(await page.evaluate(() => window.__reloadMarker)).toBe('alive');
+
+        await popup.locator('#allow').click();
+        await expect(page.locator('#sheet-url')).toBeVisible();
+    });
 });
