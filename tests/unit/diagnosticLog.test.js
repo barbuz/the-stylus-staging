@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+    ATTACHMENT_LIMIT,
     LOG_BUFFER_LIMIT,
+    capForAttachment,
     redactEmails,
     formatLogArguments,
     formatEntry,
@@ -91,4 +93,32 @@ test('diagnosticLog: an empty buffer still produces a valid file', () => {
 test('diagnosticLog: filename is stamped from the local date', () => {
     const name = logFilename(new Date(2026, 9, 4, 9, 5, 7));
     assert.equal(name, 'the-stylus-log-20261004-090507.txt');
+});
+
+test('diagnosticLog: text under the attachment limit is untouched', () => {
+    const text = 'a short log\n';
+    assert.equal(capForAttachment(text, 1024), text);
+});
+
+test('diagnosticLog: an over-long attachment keeps the newest end', () => {
+    const head = 'old line\n'.repeat(200);
+    const tail = 'newest line\n';
+    const capped = capForAttachment(head + tail, 200);
+
+    assert.match(capped, /^\[truncated: the oldest \d+ characters were dropped\]/);
+    assert.ok(capped.includes('newest line'));
+    assert.ok(capped.length < 200 + 60, 'the note must not push it back over the page limit');
+    assert.ok(capped.split('\n').length < 30, 'the oldest lines are gone');
+});
+
+test('diagnosticLog: the attachment cut lands on a line boundary', () => {
+    const capped = capForAttachment('line one\nline two\nline three\n', 20);
+    const body = capped.split('\n').slice(1).join('\n');
+
+    assert.ok(body.endsWith('line three\n') || body.endsWith('line three'));
+    assert.ok(!body.startsWith('ine '), 'the first line must not be a fragment');
+});
+
+test('diagnosticLog: the default cap sits under the page limit', () => {
+    assert.ok(ATTACHMENT_LIMIT < 64 * 1024);
 });
