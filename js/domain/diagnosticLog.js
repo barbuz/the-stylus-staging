@@ -14,6 +14,27 @@
 /** Maximum number of buffered entries; oldest are dropped first. */
 export const LOG_BUFFER_LIMIT = 500;
 
+/** What `/feedback/` keeps of an attachment: 64 KB, sliced from the start. */
+export const ATTACHMENT_LIMIT = 60 * 1024;
+
+/**
+ * Cut the text to what the feedback page will keep, measured from the newest
+ * end. The page slices at 64 KB from the start, which would drop the tail —
+ * the part a bug report needs — so the trim happens here instead, at a line
+ * boundary, with a note saying it did.
+ */
+export function capForAttachment(text, limit = ATTACHMENT_LIMIT) {
+    const value = String(text);
+    if (value.length <= limit) {
+        return value;
+    }
+    const omitted = value.length - limit;
+    const tail = value.slice(-limit);
+    const firstBreak = tail.indexOf('\n');
+    const body = firstBreak === -1 ? tail : tail.slice(firstBreak + 1);
+    return `[truncated: the oldest ${omitted} characters were dropped]\n${body}`;
+}
+
 const REDACTED = '[redacted]';
 
 // Keys whose value is always a secret, at any nesting depth.

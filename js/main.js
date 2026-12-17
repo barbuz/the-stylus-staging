@@ -16,7 +16,7 @@ import {
     resolveDeploymentRedirect
 } from './utils/urlUtils.js';
 import { logger, getLogEntries, isDebugEnabled } from './utils/log.js';
-import { formatDiagnosticLog, logFilename } from './domain/diagnosticLog.js';
+import { capForAttachment, formatDiagnosticLog, logFilename } from './domain/diagnosticLog.js';
 import { getElement } from './utils/domUtils.js';
 import { getItem, setItem, removeItem } from './services/storage.js';
 
@@ -201,9 +201,10 @@ class ThreeCardBlindGuruTool {
      * Build the diagnostic text from the buffered log and save it as a `.txt`
      * file. Client-side and user-initiated; the URL is revoked after the click.
      */
-    downloadDiagnosticLog() {
+    /** The metadata header both the download and the feedback handoff use. */
+    diagnosticMeta() {
         const key = this.currentDeploymentKey();
-        const meta = {
+        return {
             generatedAt: new Date(),
             version: this._appVersion,
             deploymentLabel: key ? DEPLOYMENTS[key].label : '',
@@ -211,7 +212,10 @@ class ThreeCardBlindGuruTool {
             userAgent: navigator.userAgent,
             debug: isDebugEnabled()
         };
-        const text = formatDiagnosticLog(getLogEntries(), meta);
+    }
+
+    downloadDiagnosticLog() {
+        const text = formatDiagnosticLog(getLogEntries(), this.diagnosticMeta());
         const blob = new Blob([text], { type: 'text/plain' });
         const url = URL.createObjectURL(blob);
 
@@ -222,6 +226,41 @@ class ThreeCardBlindGuruTool {
         link.click();
         link.remove();
         URL.revokeObjectURL(url);
+    }
+
+    /**
+     * Wire the "Report a bug" controls once, next to the log download. The same
+     * buffer goes to the hub's feedback page instead of a file; it is written on
+     * the click and never on load, so the page only reads a log the guru has just
+     * asked it to carry.
+     */
+    setupFeedback() {
+        if (this._feedbackBound) {
+            return;
+        }
+        this._feedbackBound = true;
+        document.addEventListener('click', (event) => {
+            if (event.target.closest('[data-feedback]')) {
+                this.sendFeedback();
+            }
+        });
+    }
+
+    /** Hand the diagnostic log to `/feedback/` and go there. */
+    sendFeedback() {
+        const attachment = {
+            app: 'the-stylus',
+            at: Date.now(),
+            version: this._appVersion,
+            label: 'diagnostic log',
+            text: capForAttachment(formatDiagnosticLog(getLogEntries(), this.diagnosticMeta()))
+        };
+        try {
+            localStorage.setItem('barbuz_feedback_attachment', JSON.stringify(attachment));
+        } catch {
+            // Storage blocked: the page simply shows no log to attach.
+        }
+        window.location.href = 'https://barbuz.github.io/feedback/?app=the-stylus';
     }
 
     /**
@@ -539,6 +578,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const app = new ThreeCardBlindGuruTool();
     app.setupGlobalErrorCapture();
     app.setupLogDownload();
+    app.setupFeedback();
 
     // Display app version
     displayAppVersion(app);
