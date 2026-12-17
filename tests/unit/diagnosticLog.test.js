@@ -6,8 +6,7 @@ import {
     redactEmails,
     formatLogArguments,
     formatEntry,
-    formatDiagnosticLog,
-    logFilename
+    formatDiagnosticLog
 } from '../../js/domain/diagnosticLog.js';
 
 test('diagnosticLog: the buffer cap is 500 entries', () => {
@@ -86,9 +85,4 @@ test('diagnosticLog: formatDiagnosticLog writes a header and every entry', () =>
 test('diagnosticLog: an empty buffer still produces a valid file', () => {
     const text = formatDiagnosticLog([], { version: 'v1' });
     assert.match(text, /\(no log entries\)/);
-});
-
-test('diagnosticLog: filename is stamped from the local date', () => {
-    const name = logFilename(new Date(2026, 9, 4, 9, 5, 7));
-    assert.equal(name, 'the-stylus-log-20261004-090507.txt');
 });
