@@ -2,13 +2,12 @@
  * Diagnostic-log formatting and redaction.
  *
  * Pure functions only: the logger keeps raw entries in a ring buffer, and these
- * turn them into the plain-text file a guru attaches to a bug report. Nothing
- * here touches the DOM, storage or the console.
+ * turn them into the plain-text log a guru's bug report carries. Nothing here
+ * touches the DOM, storage or the console.
  *
- * The file is user-initiated and stays on the machine, but a pod carries match
- * data, so access tokens and email addresses are stripped before export. The
- * same helpers run at capture time (see `js/utils/log.js`), so secrets never
- * reach the buffer in the first place.
+ * A pod carries match data, so access tokens and email addresses are stripped
+ * before the log is built. The same helpers run at capture time (see
+ * `js/utils/log.js`), so secrets never reach the buffer in the first place.
  */
 
 /** Maximum number of buffered entries; oldest are dropped first. */
@@ -113,26 +112,11 @@ export function formatDiagnosticLog(entries = [], meta = {}) {
         `User agent: ${redactEmails(meta.userAgent || '')}`,
         `Debug: ${meta.debug ? 'on' : 'off'}`,
         '',
-        'Note: this file may contain match data. Access tokens and email addresses are',
+        'Note: this log may contain match data. Access tokens and email addresses are',
         'removed automatically.',
         ''
     ];
 
     const body = entries.length ? entries.map(formatEntry) : ['(no log entries)'];
     return [...header, ...body].join('\n') + '\n';
-}
-
-/** Download filename: `the-stylus-log-YYYYMMDD-HHMMSS.txt` (local time). */
-export function logFilename(date = new Date()) {
-    const pad = (value) => String(value).padStart(2, '0');
-    const stamp = [
-        date.getFullYear(),
-        pad(date.getMonth() + 1),
-        pad(date.getDate())
-    ].join('') + '-' + [
-        pad(date.getHours()),
-        pad(date.getMinutes()),
-        pad(date.getSeconds())
-    ].join('');
-    return `the-stylus-log-${stamp}.txt`;
 }

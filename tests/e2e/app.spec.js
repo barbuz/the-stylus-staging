@@ -1,5 +1,4 @@
 import { test, expect } from '@playwright/test';
-import fs from 'node:fs';
 
 import { installStubs, sampleSpreadsheet } from './stubs.js';
 
@@ -440,54 +439,79 @@ test.describe('Recent-pod id naming', () => {
     });
 });
 
-test.describe('Diagnostic log download', () => {
-    test('the footer Log button works before sign-in', async ({ page }) => {
+test.describe('Bug report', () => {
+    const FEEDBACK_URL = /barbuz\.github\.io\/feedback\/\?app=the-stylus/;
+
+    /**
+     * The feedback page belongs to the hub, not this app, so it is stubbed: the
+     * suite only cares that the app goes there with the log in hand.
+     */
+    async function stubFeedbackPage(page) {
+        await page.route('https://barbuz.github.io/**', route => route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><title>feedback stub</title><p>feedback</p>'
+        }));
+    }
+
+    /**
+     * The log is written under the app's origin, and the click then leaves that
+     * origin, so it is read from the context's whole storage state.
+     */
+    async function readAttachment(page) {
+        const state = await page.context().storageState();
+        for (const origin of state.origins) {
+            const entry = origin.localStorage.find(item => item.name === 'barbuz_feedback_attachment');
+            if (entry) {
+                return JSON.parse(entry.value);
+            }
+        }
+        return null;
+    }
+
+    test('the footer button works before sign-in', async ({ page }) => {
         await bootApp(page);
+        await stubFeedbackPage(page);
 
         // The footer is visible on the login screen, and the handler is bound on
         // load, so this must work even when authentication never completes.
         await expect(page.locator('#login-section')).toBeVisible();
-        const downloadPromise = page.waitForEvent('download');
-        await page.locator('.app-footer [data-log-download]').click();
-        const download = await downloadPromise;
+        await page.locator('.app-footer [data-feedback]').click();
+        await page.waitForURL(FEEDBACK_URL);
 
-        const path = await download.path();
-        const text = fs.readFileSync(path, 'utf8');
-        expect(text).toContain('the stylus — diagnostic log');
+        const attachment = await readAttachment(page);
+        expect(attachment.app).toBe('the-stylus');
+        expect(attachment.label).toBe('diagnostic log');
+        expect(attachment.text).toContain('the stylus — diagnostic log');
     });
 
-    test('the footer Log button downloads a file containing a log line', async ({ page }) => {
+    test('the report carries the log and the build it came from', async ({ page }) => {
         await bootApp(page);
         await signIn(page);
+        await stubFeedbackPage(page);
 
-        const downloadPromise = page.waitForEvent('download');
-        await page.locator('.app-footer [data-log-download]').click();
-        const download = await downloadPromise;
+        await page.locator('.app-footer [data-feedback]').click();
+        await page.waitForURL(FEEDBACK_URL);
 
-        expect(download.suggestedFilename()).toMatch(/^the-stylus-log-\d{8}-\d{6}\.txt$/);
-
-        const path = await download.path();
-        const text = fs.readFileSync(path, 'utf8');
-        expect(text).toContain('the stylus — diagnostic log');
-        expect(text).toContain('Version: v');
-        expect(text).toMatch(/\[\d{4}-\d{2}-\d{2}T[\d:.]+Z\] (DEBUG|WARN|ERROR)/);
+        const attachment = await readAttachment(page);
+        expect(attachment.version).toMatch(/^v/);
+        expect(attachment.text).toContain('Version: v');
+        expect(attachment.text).toMatch(/\[\d{4}-\d{2}-\d{2}T[\d:.]+Z\] (DEBUG|WARN|ERROR)/);
     });
 
-    test('the analysis screen exposes a Log button inside the pod', async ({ page }) => {
+    test('the analysis screen offers the report inside the pod', async ({ page }) => {
         await bootApp(page);
         await signIn(page);
         await loadPod(page);
+        await stubFeedbackPage(page);
 
-        const downloadPromise = page.waitForEvent('download');
-        await page.locator('.editor-controls [data-log-download]').click();
-        const download = await downloadPromise;
+        await page.locator('.editor-controls [data-feedback]').click();
+        await page.waitForURL(FEEDBACK_URL);
 
-        const path = await download.path();
-        const text = fs.readFileSync(path, 'utf8');
-        expect(text).toContain('the stylus — diagnostic log');
+        const attachment = await readAttachment(page);
+        expect(attachment.text).toContain('the stylus — diagnostic log');
     });
 
-    test('an uncaught error is captured in the downloaded log', async ({ page }) => {
+    test('an uncaught error is in the log the report carries', async ({ page }) => {
         await bootApp(page);
         await signIn(page);
 
@@ -499,14 +523,13 @@ test.describe('Diagnostic log download', () => {
             setTimeout(() => { throw new Error('diagnostic-e2e-boom'); }, 0);
         });
         await errorSeen;
+        await stubFeedbackPage(page);
 
-        const downloadPromise = page.waitForEvent('download');
-        await page.locator('.app-footer [data-log-download]').click();
-        const download = await downloadPromise;
+        await page.locator('.app-footer [data-feedback]').click();
+        await page.waitForURL(FEEDBACK_URL);
 
-        const path = await download.path();
-        const text = fs.readFileSync(path, 'utf8');
-        expect(text).toContain('Uncaught error:');
-        expect(text).toContain('diagnostic-e2e-boom');
+        const attachment = await readAttachment(page);
+        expect(attachment.text).toContain('Uncaught error:');
+        expect(attachment.text).toContain('diagnostic-e2e-boom');
     });
 });
