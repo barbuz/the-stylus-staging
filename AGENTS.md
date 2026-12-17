@@ -800,9 +800,11 @@ The full monthly sequence is therefore:
    and merge it to staging `main`. That tags and releases `vYYYY.MM` in staging
    and deploys the preview.
 2. Test on `https://barbuz.github.io/the-stylus-staging/?pod=<POD_ID>`.
-3. On **production**, run the merge above and open the PR. Merging it tags and
-   releases `vYYYY.MM` in production too, because the promotion carries the
-   changelog entry that `release.yml` reads.
+3. On **production**, run the merge above and open the PR, pasting the
+   release's `## [YYYY.MM]` section from `CHANGELOG.md` into the PR description
+   so the reviewer can read the release notes without opening the file. Merging
+   it tags and releases `vYYYY.MM` in production too, because the promotion
+   carries the changelog entry that `release.yml` reads.
 
 `CHANGELOG.md` needs no separate production commit: the promotion carries it,
 which touches it, which triggers `release.yml`. Verify the tag and the release
