@@ -19,7 +19,7 @@
  * Call sites use the `logger` object (`logger.debug(...)`) rather than
  * destructured names, so a local `catch (error)` binding cannot shadow it.
  */
-import { formatLogArguments, LOG_BUFFER_LIMIT } from '../domain/diagnosticLog.js';
+import { formatLogArguments, LOG_BUFFER_CHARS, LOG_BUFFER_LIMIT } from '../domain/diagnosticLog.js';
 import { getSessionJSON, setSessionJSON } from '../services/storage.js';
 import { CONFIG } from '../config.js';
 
@@ -42,6 +42,17 @@ export function isDebugEnabled() {
 }
 
 const buffer = [];
+let bufferChars = 0;
+
+/** Drop the oldest entries until the buffer is within its two bounds. */
+function trim() {
+    if (buffer.length > LOG_BUFFER_LIMIT) {
+        buffer.splice(0, buffer.length - LOG_BUFFER_LIMIT);
+    }
+    while (buffer.length > 1 && bufferChars > LOG_BUFFER_CHARS) {
+        bufferChars -= buffer.shift().message.length;
+    }
+}
 
 function isValidEntry(entry) {
     return entry
@@ -58,11 +69,10 @@ function restore() {
     for (const entry of stored) {
         if (isValidEntry(entry)) {
             buffer.push(entry);
+            bufferChars += entry.message.length;
         }
     }
-    if (buffer.length > LOG_BUFFER_LIMIT) {
-        buffer.splice(0, buffer.length - LOG_BUFFER_LIMIT);
-    }
+    trim();
 }
 
 function persist() {
@@ -77,9 +87,8 @@ function record(level, args) {
         message = '[unformattable log arguments]';
     }
     buffer.push({ timestamp: new Date().toISOString(), level, message });
-    if (buffer.length > LOG_BUFFER_LIMIT) {
-        buffer.splice(0, buffer.length - LOG_BUFFER_LIMIT);
-    }
+    bufferChars += message.length;
+    trim();
     persist();
 }
 
@@ -125,5 +134,6 @@ export function getLogEntries() {
 /** Empty the buffer (in memory and in sessionStorage). */
 export function clearLogBuffer() {
     buffer.length = 0;
+    bufferChars = 0;
     persist();
 }

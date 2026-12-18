@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { logger, getLogEntries, clearLogBuffer, LOG_STORAGE_KEY } from '../../js/utils/log.js';
-import { LOG_BUFFER_LIMIT } from '../../js/domain/diagnosticLog.js';
+import { LOG_BUFFER_CHARS, LOG_BUFFER_LIMIT } from '../../js/domain/diagnosticLog.js';
 
 /**
  * `logger.debug` is gated so normal use is quiet; `warn` / `error` always pass
@@ -147,6 +147,37 @@ test('log: the buffer is bounded at 500 entries, dropping the oldest', () => {
     // The first 20 were dropped; the 21st is now oldest.
     assert.equal(entries[0].message, 'entry 20');
     assert.equal(entries[entries.length - 1].message, `entry ${LOG_BUFFER_LIMIT + 19}`);
+    clearLogBuffer();
+});
+
+test('log: a run of large entries stays within the character budget', () => {
+    clearLogBuffer();
+    const filler = 'x'.repeat(1000);
+    withCapturedConsole(() => {
+        for (let i = 0; i < 400; i += 1) {
+            logger.warn(`entry ${i} ${filler}`);
+        }
+    });
+
+    const entries = getLogEntries();
+    const chars = entries.reduce((total, entry) => total + entry.message.length, 0);
+    assert.ok(chars <= LOG_BUFFER_CHARS, `${chars} characters is over the ${LOG_BUFFER_CHARS} budget`);
+    // Fewer than 400 survive, and the ones dropped are the oldest.
+    assert.ok(entries.length < 400);
+    assert.match(entries[entries.length - 1].message, /^entry 399 /);
+    clearLogBuffer();
+});
+
+test('log: an entry larger than the whole budget is still kept', () => {
+    clearLogBuffer();
+    const huge = 'y'.repeat(LOG_BUFFER_CHARS + 1000);
+    withCapturedConsole(() => {
+        logger.warn(huge);
+    });
+
+    const entries = getLogEntries();
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].message.length, huge.length);
     clearLogBuffer();
 });
 
