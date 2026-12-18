@@ -13,6 +13,14 @@
 /** Maximum number of buffered entries; oldest are dropped first. */
 export const LOG_BUFFER_LIMIT = 500;
 
+/**
+ * Maximum characters of buffered message text, so a run of errors cannot fill
+ * the log with stacks. A quiet session is about 40 KB of text; one with an error
+ * every few lines runs past 500 KB, and the entries a report needs are the ones
+ * it would push out. The newest entry is always kept.
+ */
+export const LOG_BUFFER_CHARS = 128 * 1024;
+
 const REDACTED = '[redacted]';
 
 // Keys whose value is always a secret, at any nesting depth.

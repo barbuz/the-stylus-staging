@@ -19,6 +19,12 @@ Compare this file between the two deployments to see what production is missing.
   instead of downloading a `.txt`: the page shows the log, lets you drop it, and
   sends it with your description, so there is no file to find and attach and no
   step to remember
+- The diagnostic log is now bounded by size as well as by line count: 128 KiB of
+  text, on top of the 500 entries. A session that hits an error loop writes a
+  stack every few lines, and 500 of those run to 600 KB — enough to push out
+  every line before the loop, which is the part a report needs. A quiet session
+  is about 42 KB, so the new bound only bites when stacks dominate, and the
+  newest line is always kept
 
 ## [2026.12] - 2026-12-17
 
