@@ -475,7 +475,7 @@ add a runtime dependency or reference test files from `index.html`/`sw.js`.
 
 ```bash
 npm install                    # installs Playwright (dev only)
-npm run test:e2e:install       # one-time Chromium download
+npm run test:e2e:install       # one-time Chromium + Firefox download
 npm test                       # unit + e2e
 npm run test:unit              # node:test only (fast, no browser)
 npm run test:e2e               # Playwright only
@@ -495,22 +495,43 @@ npm run test:e2e               # Playwright only
   CONTRACT or ACCIDENT) so a behaviour change shows up as a test diff. Read the
   header before changing one of its expectations.
 
-**E2E tests** (`tests/e2e/`): Playwright drives the real app in Chromium over
-`python -m http.server`. `tests/e2e/stubs.js` installs an in-browser model of a
-spreadsheet plus stubs for `gapi`, Google Identity Services, Drive appData and
-Scryfall images. The Google CDN scripts and OpenID endpoints are blocked by
-`page.route`. Tests assert on real cells written by the app, which is what
-catches off-by-one/column-mapping regressions.
+**E2E tests** (`tests/e2e/`): Playwright drives the real app in Chromium and
+Firefox over `python -m http.server`. `tests/e2e/stubs.js` installs an
+in-browser model of a spreadsheet plus stubs for `gapi`, Google Identity
+Services, Drive appData and Scryfall images. The Google CDN scripts and OpenID
+endpoints are blocked by `page.route`. Tests assert on real cells written by the
+app, which is what catches off-by-one/column-mapping regressions.
+
+`playwright.config.js` defines one project per engine, and both run as gates:
+the app ships to Firefox users, and a Chromium-only run cannot catch a
+Firefox-only regression. Playwright's Firefox is its own patched build, so it
+is a close proxy for stock Firefox, not an exact one. Do not drop either
+project to shorten CI without deciding the compatibility trade-off.
 
 Notes:
-- The stub disables `navigator.serviceWorker`; otherwise its `controllerchange`
-  handler reloads the page mid-test.
+- The stub replaces `navigator.serviceWorker` with an inert fake, so a test can
+  dispatch `controllerchange` through
+  `window.__stylus.dispatchControllerChange()` and prove the app does not reload
+  the page under an open sign-in popup. Do not reload from `controllerchange`:
+  the reload orphans an open Google sign-in popup (Firefox leaves it stuck) and
+  can interrupt a scoring session. The new shell applies on the next load.
 - Keep fixtures shaped like the real API payloads (ragged rows, header row at
   range index 0) so parsing paths stay honest.
 - The stub's token client resolves synchronously by default, which hides any
   race between a refresh and a write. `deferTokenResponse()` /
   `resolveToken()` hold the response open so a test can prove a write waited for
   it (see `authRefresh.spec.js`, which scores a match on the refreshing tap).
+- `popupToken()` makes the next token request open a real popup window whose
+  Allow button returns the token through the client callback, so
+  `loginFailure.spec.js` exercises the popup/opener path as well as the
+  callback. The popup is still the stub, not Google: the suite never contacts
+  the real OAuth endpoint.
+- `clipboard.spec.js` reads the real clipboard. Chromium needs a
+  `clipboard-read`/`clipboard-write` grant; Playwright's Firefox rejects that
+  grant but allows the read after the click, so grant only on Chromium.
+- Because the stub removes the service worker, the e2e suite does not cover
+  registration or offline caching. Check that path separately (or add a
+  dedicated spec) when touching `sw.js`.
 - The stub records `spreadsheetId` but does not validate it, so a write that
   names the wrong spreadsheet still lands in the modelled cells. Assert on the
   batchUpdate `spreadsheetId` (as `app.spec.js` does) when touching a write
@@ -636,6 +657,11 @@ part that is *not* unlimited, even here. Consequences for the test workflow:
   `if-no-files-found: ignore`.
 - Avoid larger runners. They are always charged, even for public repositories or
   when plan quota is unused.
+- The two-engine e2e run is the main wall-clock cost: Firefox adds a ~110 MB
+  browser download (plus shared system libraries) and roughly doubles the e2e
+  phase. Both stay inside the free public-repo runner allowance, so the cost is
+  feedback time, not money. If that ever needs trimming, run Firefox only on
+  pull requests or as a separate job rather than dropping the project.
 
 Traces capture request and response bodies verbatim. That is fine while the E2E
 suite runs against synthetic stubs, but pointing it at a real spreadsheet would
