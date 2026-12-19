@@ -37,15 +37,46 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
             tokenError: null,
             // When true, a token request does nothing at all — the popup opens
             // but never reports back (the installed-app hang).
-            tokenSilent: false
+            tokenSilent: false,
+            // When true, the next token request opens a real popup window and
+            // returns a token when its Allow button is clicked.
+            tokenPopup: false
         };
 
-        // Disable the service worker entirely: its controllerchange handler
-        // reloads the page mid-test, and offline caching is irrelevant here.
+        // Replace the service worker with an inert fake. The real worker's
+        // controllerchange handler used to reload the page mid-test; the fake
+        // lets a test dispatch that event deliberately and prove the app does
+        // not reload under an open sign-in popup.
+        const swListeners = new Map();
+        const fakeServiceWorker = {
+            controller: null,
+            addEventListener(type, handler) {
+                const handlers = swListeners.get(type) || [];
+                handlers.push(handler);
+                swListeners.set(type, handlers);
+            },
+            removeEventListener(type, handler) {
+                const handlers = swListeners.get(type) || [];
+                swListeners.set(type, handlers.filter(h => h !== handler));
+            },
+            register() {
+                return Promise.resolve({
+                    scope: '/',
+                    addEventListener() {},
+                    installing: null,
+                    waiting: null,
+                    active: null
+                });
+            }
+        };
         try {
-            delete Navigator.prototype.serviceWorker;
+            Object.defineProperty(Navigator.prototype, 'serviceWorker', {
+                configurable: true,
+                get: () => fakeServiceWorker
+            });
         } catch (e) {
-            // Non-configurable in some engines; the reload guard below still applies.
+            // Non-configurable in some engines; the app then behaves as if the
+            // browser has no service worker support.
         }
 
         const ok = (result) => Promise.resolve({ result });
@@ -282,6 +313,14 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
             // Make token requests do nothing, so a test can prove the backstop
             // releases the button when the popup never reports back.
             silenceToken: () => { state.tokenSilent = true; },
+            // Open a real popup window for the next token request; its Allow
+            // button returns a token through the client callback.
+            popupToken: () => { state.tokenPopup = true; },
+            // Fire the controllerchange event the app listens for, so a test
+            // can prove a new worker does not reload the page.
+            dispatchControllerChange: () => {
+                (swListeners.get('controllerchange') || []).forEach(handler => handler(new Event('controllerchange')));
+            },
             reset() { state.requests = []; state.batchUpdates = []; }
         };
 
@@ -335,6 +374,30 @@ export async function installStubs(page, { spreadsheet, preferences = null, defe
                                 if (typeof opts.error_callback === 'function') {
                                     opts.error_callback({ type });
                                 }
+                                return;
+                            }
+                            if (state.tokenPopup) {
+                                state.tokenPopup = false;
+                                // A real popup window, so the test exercises the
+                                // opener/callback path the app depends on rather
+                                // than resolving the token in place.
+                                const popup = window.open('', 'stylus-oauth-popup', 'width=480,height=600');
+                                if (!popup) {
+                                    if (typeof opts.error_callback === 'function') {
+                                        opts.error_callback({ type: 'popup_failed_to_open' });
+                                    }
+                                    return;
+                                }
+                                popup.document.title = 'Mock Google sign-in';
+                                popup.document.body.innerHTML =
+                                    '<h1>Mock Google sign-in</h1><button id="allow">Allow</button>';
+                                popup.document.getElementById('allow').addEventListener('click', () => {
+                                    if (opts && typeof opts.callback === 'function') {
+                                        opts.callback({ access_token: 'test-access-token', expires_in: 3600 });
+                                    }
+                                    // Let the click action finish before closing.
+                                    setTimeout(() => popup.close(), 0);
+                                });
                                 return;
                             }
                             const respond = () => {

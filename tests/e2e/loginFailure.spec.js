@@ -84,3 +84,43 @@ test.describe('Sign-in failures do not strand the guru', () => {
         await expect(page.locator('#status-message')).toHaveText(/sign-in did not complete/i);
     });
 });
+
+test.describe('Sign-in popup', () => {
+    test('the popup returns a token and completes the normal login', async ({ page }) => {
+        await bootLogin(page);
+        await page.evaluate(() => window.__stylus.popupToken());
+
+        const popupPromise = page.waitForEvent('popup');
+        await page.locator('#login-btn').click();
+        const popup = await popupPromise;
+
+        // A real popup window opened from the sign-in click. Allow returns the
+        // token through the token client's callback, as GIS does.
+        await expect(popup).toHaveTitle('Mock Google sign-in');
+        await popup.locator('#allow').click();
+
+        await expect(page.locator('#sheet-url')).toBeVisible();
+        await expect(page.locator('#login-section')).toBeHidden();
+    });
+
+    test('a service worker update does not reload the page under the open popup', async ({ page }) => {
+        await bootLogin(page);
+        await page.evaluate(() => window.__stylus.popupToken());
+
+        const popupPromise = page.waitForEvent('popup');
+        await page.locator('#login-btn').click();
+        const popup = await popupPromise;
+
+        // A new worker claiming the page used to reload it here, which orphaned
+        // the Google popup in Firefox and left it stuck open.
+        await page.evaluate(() => {
+            window.__reloadMarker = 'alive';
+            window.__stylus.dispatchControllerChange();
+        });
+        await page.waitForTimeout(300);
+        expect(await page.evaluate(() => window.__reloadMarker)).toBe('alive');
+
+        await popup.locator('#allow').click();
+        await expect(page.locator('#sheet-url')).toBeVisible();
+    });
+});

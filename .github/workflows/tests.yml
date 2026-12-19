@@ -29,9 +29,9 @@ jobs:
 
       - run: npm ci
 
-      # Chromium only, matching playwright.config.js. --with-deps pulls the
-      # shared libraries the browser needs on a bare runner.
-      - run: npx playwright install --with-deps chromium
+      # Both engines, matching playwright.config.js. --with-deps pulls the
+      # shared libraries the browsers need on a bare runner.
+      - run: npx playwright install --with-deps chromium firefox
 
       - name: Unit tests
         run: npm run test:unit

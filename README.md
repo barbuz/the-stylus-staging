@@ -127,7 +127,8 @@ release name**. Bump it when a change should reach installed clients:
 1. update the `APP_VERSION` constant in `sw.js`
 2. this changes the service worker file, so the browser detects a new version
 3. `main.js` fetches and parses the version and displays it in the app footer
-4. the service worker activates on the next page reload with the new cache
+4. the new worker activates immediately, and the new shell is used on the next
+   page load
 
 A refactor with no user-visible effect need not bump it, so the same value can
 legitimately appear on more than one commit. It does not identify what shipped;
