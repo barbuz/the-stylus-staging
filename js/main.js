@@ -16,7 +16,7 @@ import {
     resolveDeploymentRedirect
 } from './utils/urlUtils.js';
 import { logger, getLogEntries, isDebugEnabled } from './utils/log.js';
-import { formatDiagnosticLog, logFilename } from './domain/diagnosticLog.js';
+import { ATTACHMENT_KEY, FEEDBACK_URL, buildFeedbackAttachment } from './domain/feedback.js';
 import { getElement } from './utils/domUtils.js';
 import { getItem, setItem, removeItem } from './services/storage.js';
 
@@ -161,25 +161,25 @@ class ThreeCardBlindGuruTool {
     }
 
     /**
-     * Wire the shared "Download log" handler once, on load and independently of
+     * Wire the shared "Report a bug" handler once, on load and independently of
      * auth. The footer button is the only escape hatch on the login / sheet-input
      * screens, so it must work even if authentication never completes.
      */
-    setupLogDownload() {
-        if (this._logDownloadBound) {
+    setupFeedback() {
+        if (this._feedbackBound) {
             return;
         }
-        this._logDownloadBound = true;
+        this._feedbackBound = true;
         document.addEventListener('click', (event) => {
-            if (event.target.closest('[data-log-download]')) {
-                this.downloadDiagnosticLog();
+            if (event.target.closest('[data-feedback]')) {
+                this.sendFeedback();
             }
         });
     }
 
     /**
-     * Log page hide/show so a resume is visible in the downloaded log. Bound
-     * once.
+     * Log page hide/show so a resume is visible in the log a report carries.
+     * Bound once.
      */
     watchPageVisibility() {
         if (this._visibilityBound) {
@@ -198,10 +198,14 @@ class ThreeCardBlindGuruTool {
     }
 
     /**
-     * Build the diagnostic text from the buffered log and save it as a `.txt`
-     * file. Client-side and user-initiated; the URL is revoked after the click.
+     * Leave the whole log where the feedback page will find it, then go there.
+     *
+     * The page shows the log in full and drops it in one click, so a file on the
+     * user's disk was a second copy nobody needed. The write happens here, on the
+     * click, never on load: the page only reads a log somebody has just asked it
+     * to carry.
      */
-    downloadDiagnosticLog() {
+    sendFeedback() {
         const key = this.currentDeploymentKey();
         const meta = {
             generatedAt: new Date(),
@@ -211,17 +215,9 @@ class ThreeCardBlindGuruTool {
             userAgent: navigator.userAgent,
             debug: isDebugEnabled()
         };
-        const text = formatDiagnosticLog(getLogEntries(), meta);
-        const blob = new Blob([text], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
 
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = logFilename();
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(url);
+        setItem(ATTACHMENT_KEY, JSON.stringify(buildFeedbackAttachment(getLogEntries(), meta)));
+        window.location.href = FEEDBACK_URL;
     }
 
     /**
@@ -538,7 +534,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const app = new ThreeCardBlindGuruTool();
     app.setupGlobalErrorCapture();
-    app.setupLogDownload();
+    app.setupFeedback();
 
     // Display app version
     displayAppVersion(app);
