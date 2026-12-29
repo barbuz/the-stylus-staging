@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-import { installStubs, sampleSpreadsheet } from './stubs.js';
+import { installStubs, makeSpreadsheet, cellsFromRows, sampleSpreadsheet } from './stubs.js';
 
 const POD_ID = 'POD_SHEET_ID';
 const POD_URL = `https://docs.google.com/spreadsheets/d/${POD_ID}/edit`;
@@ -19,10 +19,10 @@ async function isolateNetwork(page) {
     await page.route('**/api.scryfall.com/**', route => route.fulfill({ contentType: 'application/json', body: '{}' }));
 }
 
-async function bootApp(page, { signature = 'alice', preferences } = {}) {
+async function bootApp(page, { signature = 'alice', preferences, spreadsheet } = {}) {
     await isolateNetwork(page);
     const prefs = preferences || { guruSignature: signature, recentPods: [], recentHubs: [] };
-    await installStubs(page, { spreadsheet: sampleSpreadsheet(), preferences: prefs });
+    await installStubs(page, { spreadsheet: spreadsheet || sampleSpreadsheet(), preferences: prefs });
     await page.goto('/index.html');
 }
 
@@ -107,6 +107,57 @@ test.describe('The Stylus (no Google, no network)', () => {
         await expect(page.locator('#current-row-info')).toHaveText('Match 3 of 4');
         await expect(page.locator('#claim-button')).toBeVisible();
         await expect(page.locator('#win-btn')).toBeHidden();
+    });
+
+    test('claim inverses claims every match where this P1 deck is P2', async ({ page }) => {
+        const guruHeader = ['ID', 'Player 1', 'Player 2', 'Result', 'Analysis', 'Signature'];
+        const redRows = [
+            guruHeader,
+            ['1', 'Deck A', 'Deck B', '', '', ''],
+            ['2', 'Deck C', 'Deck A', '', '', ''],
+            ['3', 'Deck B', 'Deck A', '', '', ''],
+            ['4', 'Deck A', 'Deck D', '', '', ''],
+            // Already scored by alice, so colours resolve and one inverse is taken.
+            ['5', 'Deck Z', 'Deck A', '1', '1', 'alice']
+        ];
+        const spreadsheet = makeSpreadsheet({
+            sheets: [{ title: 'Red Gurus', sheetId: 111, cells: cellsFromRows(redRows) }]
+        });
+
+        await bootApp(page, { spreadsheet });
+        await signIn(page);
+        await loadPod(page);
+
+        // The first match is unclaimed; the split control defaults to "Match".
+        await expect(page.locator('#claim-controls')).toBeVisible();
+        await expect(page.locator('#claim-scope-label')).toHaveText('Match');
+
+        await page.locator('#claim-scope-toggle').click();
+        await expect(page.locator('#claim-menu')).toHaveClass(/show/);
+        // Deck A opens two matches; it is Player 2 in three, one already taken.
+        await expect(page.locator('[data-claim-scope="deck"] .claim-menu-count')).toHaveText('(2/2)');
+        await expect(page.locator('[data-claim-scope="inverses"] .claim-menu-count')).toHaveText('(2/3)');
+
+        await page.locator('[data-claim-scope="inverses"]').click();
+        await expect(page.locator('#claim-menu')).not.toHaveClass(/show/);
+        await expect(page.locator('#claim-scope-label')).toHaveText('Inverses');
+
+        await page.locator('#claim-button').click();
+        await expect(page.locator('#status-message')).toContainText('Claimed 2 of 2 inverse matches');
+
+        // Guru-sheet rows 3 and 4 carry Deck A on the Player 2 side and get the
+        // signature; the current row (2), the same-deck non-inverse (5) and the
+        // already-claimed inverse (6) stay untouched.
+        await expect.poll(() => page.evaluate(() => window.__stylus.getCell('Red Gurus', 3, 6))).toBe('alice');
+        await expect.poll(() => page.evaluate(() => window.__stylus.getCell('Red Gurus', 4, 6))).toBe('alice');
+        expect(await page.evaluate(() => window.__stylus.getCell('Red Gurus', 2, 6))).toBeNull();
+        expect(await page.evaluate(() => window.__stylus.getCell('Red Gurus', 5, 6))).toBeNull();
+        expect(await page.evaluate(() => window.__stylus.getCell('Red Gurus', 6, 6))).toBe('alice');
+
+        // The current row is still unclaimed, so the control stays put, with
+        // the inverse scope now exhausted and disabled.
+        await expect(page.locator('#claim-scope-label')).toHaveText('Inverses');
+        await expect(page.locator('#claim-button')).toBeDisabled();
     });
 
     test('unclaiming every incomplete match releases only my unscored claims', async ({ page }) => {

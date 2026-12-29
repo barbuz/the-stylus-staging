@@ -12,6 +12,14 @@ Compare this file between the two deployments to see what production is missing.
 
 ## [Unreleased]
 
+### Added
+
+- The separate **Claim match** and **Claim deck (x/y)** buttons are now one
+  **Claim** split button with a scope menu. Pick **This match**, **This deck**
+  (every match with the current Player 1 deck) or the new **Inverses** (every
+  match where that deck is Player 2) and press **Claim**; the menu shows how
+  many matches in each scope are still unclaimed
+
 ### Changed
 
 - The **Log** button in the footer and on the analysis screen is now

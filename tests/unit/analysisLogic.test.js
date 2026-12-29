@@ -51,7 +51,9 @@ import {
     findFirstDiscrepancy,
     findNextDeck,
     findMirrorMatchIndex,
-    getDeckStats
+    findInverseRows,
+    getDeckStats,
+    getInverseStats
 } from '../../js/domain/matchRows.js';
 import { isInverseErrorSuspected, isOutcomeValueValidForInverse } from '../../js/domain/inverseCheck.js';
 
@@ -600,6 +602,39 @@ test('getDeckStats counts matches sharing the current player deck', () => {
 
 test('getDeckStats is safe with no selection', () => {
     assert.deepEqual(getDeckStats([{ player1: 'Deck A' }], 'red', -1), { totalMatches: 0, unclaimedMatches: 0 });
+});
+
+test('findInverseRows takes every row where the current P1 deck is P2', () => {
+    const rows = [
+        { player1: 'Deck A', player2: 'Deck B' },
+        { player1: 'Deck C', player2: 'Deck A' },
+        { player1: 'Deck A', player2: 'Deck D' },
+        { player1: 'Deck B', player2: 'Deck A' },
+        { player1: 'Deck D', player2: 'Deck E' }
+    ];
+
+    // The current row itself opens with Deck A; only the rows where Deck A is
+    // the opponent are inverses (including, but not limited to, the mirror).
+    assert.deepEqual(findInverseRows(rows, 0), [rows[1], rows[3]]);
+});
+
+test('findInverseRows is safe with no selection or no Player 1 deck', () => {
+    const rows = [{ player1: 'Deck A', player2: 'Deck B' }];
+    assert.deepEqual(findInverseRows(rows, -1), []);
+    assert.deepEqual(findInverseRows(rows, 1), []);
+    assert.deepEqual(findInverseRows([{ player1: '', player2: 'Deck A' }], 0), []);
+});
+
+test('getInverseStats counts inverse rows and their unclaimed share', () => {
+    const rows = [
+        { player1: 'Deck A', player2: 'Deck B', redSignature: '' },
+        { player1: 'Deck C', player2: 'Deck A', redSignature: 'alice' },
+        { player1: 'Deck B', player2: 'Deck A', redSignature: '' },
+        { player1: 'Deck A', player2: 'Deck C', redSignature: '' }
+    ];
+
+    assert.deepEqual(getInverseStats(rows, 'red', 0), { totalMatches: 2, unclaimedMatches: 1 });
+    assert.deepEqual(getInverseStats(rows, 'red', -1), { totalMatches: 0, unclaimedMatches: 0 });
 });
 
 // --- Colour registry: sheet naming and merged layout -------------------------

@@ -198,6 +198,50 @@ test('claimDeckRows applies skipped winners even when no row was claimed', async
     assert.equal(host.events.includes('reload'), false, 'no pod re-fetch is needed');
 });
 
+test('claimInverseRows sends matches where the current P1 deck is P2', async () => {
+    const sheetData = makeSheetData({ guruRows: [
+        // current row: Deck A opens, Deck B receives -> not an inverse of itself
+        ['1', 'Deck A', 'Deck B', '', '', '', '', '', ''],
+        // inverse: Deck A is Player 2 -> sent
+        ['2', 'Deck C', 'Deck A', '', '', '', '', '', ''],
+        // inverse: Deck A is Player 2 -> sent
+        ['3', 'Deck B', 'Deck A', '', '', '', '', '', ''],
+        // same P1 deck, but Deck A is not the opponent -> skipped
+        ['4', 'Deck A', 'Deck D', '', '', '', '', '', ''],
+        // inverse, but already claimed -> skipped
+        ['5', 'Deck D', 'Deck A', '1', 'alice', '', '', '', '']
+    ] });
+
+    const host = makeHost({ sheetData });
+    host.parseSheets(sheetData);
+    host.state.setRowIndex(0);
+
+    await new AnalysisActions(host).claimInverseRows();
+
+    assert.deepEqual(host.writer.lastClaimRows.rows, [2, 3], 'only unclaimed inverse rows are written');
+    assert.equal(host.state.rows[1].redSignature, 'alice', 'the first inverse is claimed');
+    assert.equal(host.state.rows[2].redSignature, 'alice', 'the second inverse is claimed');
+    assert.equal(host.state.rows[3].redSignature, '', 'the same-deck non-inverse row is untouched');
+    assert.ok(host.events.includes('refreshCurrentRow'), 'the row is refreshed locally');
+    assert.equal(host.events.includes('showCurrentRow'), false, 'no full re-render is needed');
+});
+
+test('claimInverseRows writes nothing when the deck never sits on the P2 side', async () => {
+    const sheetData = makeSheetData({ guruRows: [
+        ['1', 'Deck A', 'Deck B', '', '', '', '', '', ''],
+        ['2', 'Deck C', 'Deck D', '', '', '', '', '', '']
+    ] });
+
+    const host = makeHost({ sheetData });
+    host.parseSheets(sheetData);
+    host.state.setRowIndex(0);
+
+    await new AnalysisActions(host).claimInverseRows();
+
+    assert.equal(host.events.includes('claimRows'), false, 'no write is attempted');
+    assert.equal(host.events.includes('refreshCurrentRow'), false, 'no re-render either');
+});
+
 test('a contested claim uses the write result instead of reloading', async () => {
     const sheetData = makeSheetData({ guruRows: [
         ['1', 'Deck A', 'Deck B', '', '', '', '', '', '']

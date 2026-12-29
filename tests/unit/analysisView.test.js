@@ -42,7 +42,7 @@ function makeElement(id) {
 
 const BUTTON_IDS = [
     'claim-button', 'unclaim-button', 'unclaim-incomplete-button',
-    'clear-result-button', 'claim-deck-button'
+    'clear-result-button', 'claim-scope-toggle'
 ];
 
 function installDom(ids = BUTTON_IDS) {
@@ -72,7 +72,7 @@ test('destroy removes every scoring-button listener the view bound', () => {
         env.el('claim-button').dispatch('click');
         assert.equal(claims, 1, 'a destroyed view no longer handles clicks');
         assert.equal(env.el('claim-button').listenerCount('click'), 0);
-        assert.equal(env.el('claim-deck-button').listenerCount('click'), 0);
+        assert.equal(env.el('claim-scope-toggle').listenerCount('click'), 0);
     } finally {
         env.restore();
     }
