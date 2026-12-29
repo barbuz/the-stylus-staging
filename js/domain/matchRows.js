@@ -428,3 +428,33 @@ export function getDeckStats(rows, colour, currentRowIndex) {
         unclaimedMatches
     };
 }
+
+/**
+ * Rows where the current row's Player 1 deck sits on the other side of the
+ * table: every appearance of the deck as Player 2. These are the matches the
+ * "claim inverses" action picks up, so a guru can take every game the deck is
+ * about to face rather than just the games it opens.
+ */
+export function findInverseRows(rows, currentRowIndex) {
+    if (currentRowIndex >= rows.length || currentRowIndex < 0) {
+        return [];
+    }
+
+    const player1Deck = rows[currentRowIndex].player1;
+    if (!player1Deck) {
+        return [];
+    }
+
+    return rows.filter(row => row.player2 === player1Deck);
+}
+
+/** Match counts for the inverse rows of the current Player 1 deck. */
+export function getInverseStats(rows, colour, currentRowIndex) {
+    const inverseRows = findInverseRows(rows, currentRowIndex);
+    const unclaimedMatches = inverseRows.filter(row => rowHasEmptySignature(row, colour)).length;
+
+    return {
+        totalMatches: inverseRows.length,
+        unclaimedMatches
+    };
+}

@@ -30,6 +30,7 @@ import {
     findFirstDiscrepancy,
     findMirrorMatchIndex,
     getDeckStats,
+    getInverseStats,
     countMyDiscrepancies,
     countMyIncomplete
 } from '../domain/matchRows.js';
@@ -68,8 +69,7 @@ export class AnalysisController {
         this.scryfallAPI = new ScryfallAPI();
 
         this.view = new AnalysisView({
-            onClaim: () => this.claimRow(),
-            onClaimDeck: () => this.claimDeckRows(),
+            onClaim: (scope) => this.claimWithScope(scope),
             onUnclaim: () => this.unclaimRow(),
             onUnclaimIncomplete: () => this.unclaimIncompleteRows(),
             onClear: () => this.clearCurrentUserAnalysis()
@@ -242,6 +242,24 @@ export class AnalysisController {
         return this.actions.claimDeckRows();
     }
 
+    /**
+     * Claim all unclaimed matches where the current Player 1 deck is Player 2.
+     */
+    async claimInverseRows() {
+        return this.actions.claimInverseRows();
+    }
+
+    /** Dispatch the claim dropdown's chosen scope to the matching action. */
+    async claimWithScope(scope) {
+        if (scope === 'deck') {
+            return this.claimDeckRows();
+        }
+        if (scope === 'inverses') {
+            return this.claimInverseRows();
+        }
+        return this.claimRow();
+    }
+
     /** Indices worth warming: the next empty, plus the adjacent rows. */
     rowsToPreload() {
         return this.rowRenderer.rowsToPreload();
@@ -286,6 +304,10 @@ export class AnalysisController {
 
     getDeckStats() {
         return getDeckStats(this.state.rows, this.state.guruColor, this.state.rowIndex);
+    }
+
+    getInverseStats() {
+        return getInverseStats(this.state.rows, this.state.guruColor, this.state.rowIndex);
     }
 
     /**

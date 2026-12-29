@@ -135,6 +135,7 @@ export class AnalysisRowRenderer {
             signature: state.signature,
             analysisValue: currentAnalysis ? parseFloat(currentAnalysis) : null,
             deckStats: host.getDeckStats(),
+            inverseStats: host.getInverseStats(),
             incompleteCount: host.getIncompleteCount()
         });
 

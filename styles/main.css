@@ -2323,6 +2323,133 @@ section h2, .login-section h2 {
     flex-shrink: 0;
 }
 
+/* Claim: one split button plus a scope menu. The menu only chooses a scope;
+   the Claim button performs it, so a bulk claim is never a stray tap. */
+.claim-controls {
+    position: relative;
+    display: flex;
+    gap: 0;
+    flex-shrink: 0;
+}
+
+.claim-controls .claim-btn,
+.claim-controls .claim-scope-toggle {
+    min-width: 0;
+    border-radius: 0;
+    padding: 12px 16px;
+    white-space: nowrap;
+}
+
+.claim-controls .claim-btn {
+    flex: 1 1 auto;
+    border-top-left-radius: 6px;
+    border-bottom-left-radius: 6px;
+    border-right: 1px solid var(--accent-hover);
+}
+
+.claim-controls .claim-scope-toggle {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px;
+}
+
+.claim-controls .claim-scope-toggle:hover,
+.claim-controls .claim-scope-toggle.active {
+    background-color: var(--accent-hover);
+}
+
+.claim-caret {
+    font-size: 0.75em;
+    line-height: 1;
+    transition: transform 0.2s ease;
+}
+
+.claim-controls.open .claim-caret {
+    transform: rotate(180deg);
+}
+
+.claim-menu {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    right: 0;
+    min-width: 210px;
+    padding: 4px 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: var(--status-shadow);
+    overflow: hidden;
+    z-index: 1000;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(6px);
+    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s;
+}
+
+.claim-menu.show {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.claim-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.claim-menu-item:hover:not(:disabled) {
+    background: var(--surface-2);
+}
+
+.claim-menu-item.selected {
+    background: var(--accent-soft);
+    color: var(--heading);
+    font-weight: 600;
+}
+
+.claim-menu-item:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.claim-menu-check {
+    flex: 0 0 14px;
+    width: 14px;
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.claim-menu-item.selected .claim-menu-check::before {
+    content: '✓';
+}
+
+.claim-menu-text {
+    flex: 1 1 auto;
+}
+
+.claim-menu-count {
+    color: var(--muted);
+    font-size: 0.82em;
+    font-variant-numeric: tabular-nums;
+}
+
+.claim-menu-item.selected .claim-menu-count {
+    color: var(--heading-2);
+}
+
 /* Responsive design */
 @media (max-width: 768px) {
     .container {
@@ -2476,6 +2603,12 @@ section h2, .login-section h2 {
     
     .navigation-buttons > button:last-child {
         order: 2;
+    }
+
+    .navigation-buttons > .claim-controls {
+        order: 0;
+        width: 100%;
+        max-width: 240px;
     }
 
     .card-images {

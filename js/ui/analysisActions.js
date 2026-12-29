@@ -2,10 +2,10 @@
  * Analysis actions.
  *
  * Owns the write/score workflows for the scoring screen: setting an analysis,
- * claiming / unclaiming a match, claiming a whole deck, clearing a result,
- * refreshing in the background and saving a deck-notes field. Each action
- * mutates the controller's session state and asks the controller to re-render,
- * so the controller stays a thin wiring layer.
+ * claiming / unclaiming a match, claiming a whole deck or its inverses,
+ * clearing a result, refreshing in the background and saving a deck-notes
+ * field. Each action mutates the controller's session state and asks the
+ * controller to re-render, so the controller stays a thin wiring layer.
  *
  * The controller is passed as `host`; this class reads its state and calls its
  * render helpers rather than keeping its own copy.
@@ -21,7 +21,7 @@ import {
     setColourAnalysis,
     setColourSignature
 } from '../domain/guruColor.js';
-import { findMyIncompleteRows } from '../domain/matchRows.js';
+import { findInverseRows, findMyIncompleteRows } from '../domain/matchRows.js';
 import { logger } from '../utils/log.js';
 
 // The deck-info field names used by the edit buttons -> deckNotes columnMap keys.
@@ -275,24 +275,60 @@ export class AnalysisActions {
             return;
         }
 
+        await this._claimRowSet(deckRows, 'matches for this deck');
+    }
+
+    /**
+     * Claim every match where the current row's Player 1 deck is played by
+     * Player 2. The matching is independent of the other side: it takes any
+     * game the deck appears in on the receiving end, including its mirror.
+     */
+    async claimInverseRows() {
+        const host = this.host;
+        const state = this.state;
+        if (state.rowIndex >= state.rows.length) return;
+
+        const currentRow = state.currentRow;
+        const player1Deck = currentRow.player1;
+        if (!player1Deck) return;
+
+        const inverseRows = findInverseRows(state.rows, state.rowIndex);
+        if (inverseRows.length === 0) {
+            host.uiController.showStatus(`No inverse matches found for deck "${player1Deck}".`, 'error');
+            return;
+        }
+
+        await this._claimRowSet(inverseRows, 'inverse matches');
+    }
+
+    /**
+     * Claim every still-unclaimed row in `scopeRows`, sharing the checked-write
+     * and skipped-winner handling between a deck claim and an inverse claim.
+     */
+    async _claimRowSet(scopeRows, description) {
+        const host = this.host;
+        const state = this.state;
+
         // Claiming is a checked write, so sending rows that are already claimed
-        // only makes the request larger and slower. The button already counts
-        // the unclaimed matches; send just those.
-        const rowsToClaim = deckRows.filter(row =>
+        // only makes the request larger and slower. Send just the unclaimed
+        // ones; the menu already counts them for the guru.
+        const rowsToClaim = scopeRows.filter(row =>
             (getCurrentColorSignature(row, state.guruColor) || '').trim() === ''
         );
-        const alreadyClaimed = deckRows.length - rowsToClaim.length;
+        const alreadyClaimed = scopeRows.length - rowsToClaim.length;
 
         if (rowsToClaim.length === 0) {
             host.uiController.showStatus(
-                `All ${deckRows.length} matches for this deck are already claimed.`,
+                `All ${scopeRows.length} ${description} are already claimed.`,
                 'info'
             );
             return;
         }
 
+        const currentRow = state.currentRow;
+
         try {
-            host.uiController.showStatus(`Claiming ${rowsToClaim.length} matches for deck...`, 'loading');
+            host.uiController.showStatus(`Claiming ${rowsToClaim.length} ${description}...`, 'loading');
             const result = await host.writer.claimRows({
                 spreadsheetId: state.spreadsheetId,
                 sheetId: currentRow.sheetId,
@@ -332,13 +368,13 @@ export class AnalysisActions {
                 ? ` (${alreadyClaimed + skippedNow} already claimed)`
                 : '';
             host.uiController.showStatus(
-                `Claimed ${actuallyClaimed} of ${rowsToClaim.length} matches for this deck${alreadyClaimedNote}.`,
+                `Claimed ${actuallyClaimed} of ${rowsToClaim.length} ${description}${alreadyClaimedNote}.`,
                 'success'
             );
             await host.refreshCurrentRow();
         } catch (error) {
-            logger.error('Error claiming deck matches:', error);
-            host.uiController.showStatus(`Error claiming deck matches: ${error.message}`, 'error');
+            logger.error(`Error claiming ${description}:`, error);
+            host.uiController.showStatus(`Error claiming ${description}: ${error.message}`, 'error');
         }
     }
 

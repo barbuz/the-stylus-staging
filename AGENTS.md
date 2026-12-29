@@ -115,6 +115,15 @@ The analysis session's mutable state lives on one object, not on the controller.
   `GuruSignature` emit and subscribe through the bus they are handed. Handler
   registration in `main.js` is guarded by `_domBound` / `_signatureHandlersBound`
   so it is idempotent.
+- The unclaimed row's claim actions live on one split **Claim** control: a
+  primary button plus a scope menu (`This match`, `This deck`, `Inverses`). The
+  menu only selects the scope and the Claim button performs it, so a bulk claim
+  is never a stray tap; `AnalysisView.renderClaimScope()` reflects the choice and
+  disables the button when that scope has nothing unclaimed. The matching rules
+  stay pure in `js/domain/matchRows.js`: `getDeckStats` (same Player 1 deck) and
+  `findInverseRows` / `getInverseStats` (that deck as Player 2). `AnalysisActions`
+  routes both bulk scopes through `_claimRowSet`, which owns the checked write and
+  the skipped-winner handling shared with the old deck claim.
 
 ### Sheet reads, writes and the clocks gate
 
