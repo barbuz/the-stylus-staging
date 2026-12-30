@@ -157,6 +157,7 @@ export class AnalysisRowRenderer {
             outcomeValue: currentRow.outcomeValue || '',
             colour: host.state.guruColor,
             showOtherGurus,
+            signature: host.state.signature,
             threadUrl,
             rowIndex: host.state.rowIndex
         });

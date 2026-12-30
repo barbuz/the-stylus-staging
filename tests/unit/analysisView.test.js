@@ -99,3 +99,83 @@ test('a reopened pod does not double-handle a click through the old controller',
         env.restore();
     }
 });
+
+test('a match claimed by another guru labels the current colour with its signature', () => {
+    const env = installDom([...BUTTON_IDS, 'current-analysis-value']);
+    try {
+        const view = new AnalysisView({});
+        const row = {
+            redSignature: 'bob',
+            redAnalysis: '1',
+            blueSignature: 'dave',
+            blueAnalysis: '1',
+            greenSignature: 'carol',
+            greenAnalysis: '1'
+        };
+
+        view.buildAnalysisList({
+            row,
+            outcomeValue: '1',
+            colour: 'red',
+            showOtherGurus: true,
+            signature: 'alice',
+            threadUrl: null,
+            rowIndex: 0
+        });
+
+        const html = env.el('current-analysis-value').innerHTML;
+        assert.match(html, /Red:/, 'the current colour is named');
+        assert.doesNotMatch(html, /You:/, 'it is not presented as the guru\'s own claim');
+        assert.match(html, /guru-signature-tooltip">bob</, 'the claiming guru is shown');
+    } finally {
+        env.restore();
+    }
+});
+
+test('a match the guru owns still labels the current colour as You', () => {
+    const env = installDom([...BUTTON_IDS, 'current-analysis-value']);
+    try {
+        const view = new AnalysisView({});
+        const row = {
+            redSignature: 'alice',
+            redAnalysis: '1',
+            blueSignature: 'dave',
+            blueAnalysis: '1',
+            greenSignature: 'carol',
+            greenAnalysis: '1'
+        };
+
+        view.buildAnalysisList({
+            row,
+            outcomeValue: '1',
+            colour: 'red',
+            showOtherGurus: true,
+            signature: 'alice',
+            threadUrl: null,
+            rowIndex: 0
+        });
+
+        assert.match(env.el('current-analysis-value').innerHTML, /You:/);
+    } finally {
+        env.restore();
+    }
+});
+
+test('showing Claim match clears a leftover Claiming spinner', () => {
+    const env = installDom();
+    try {
+        const view = new AnalysisView({});
+        const button = env.el('claim-button');
+        button.disabled = true;
+        button.innerHTML = '<span class="spinner"></span> Claiming...';
+        button.dataset.originalText = 'Claim match';
+
+        view.setClaimMatchVisible(true);
+
+        assert.equal(button.disabled, false, 'the button is enabled again');
+        assert.equal(button.textContent, 'Claim match', 'the spinner text is gone');
+        assert.equal(button.style.display, '', 'the button is visible');
+    } finally {
+        env.restore();
+    }
+});

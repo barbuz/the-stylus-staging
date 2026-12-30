@@ -45,11 +45,6 @@ export class AnalysisView {
      */
     constructor(handlers = {}) {
         this.handlers = handlers;
-        // Which scope the split Claim button will use. The dropdown only
-        // changes the scope; the claim itself stays one deliberate action so a
-        // bulk claim is never fired by merely opening the menu.
-        this.claimScope = 'match';
-        this._claimScopeCounts = { match: 0, deck: 0, inverses: 0 };
         // Bound listeners, kept so destroy() can remove them. The scoring
         // buttons are shared DOM: a second view that binds without unbinding
         // leaves the first controller's handlers attached, so one tap writes
@@ -60,7 +55,7 @@ export class AnalysisView {
     }
 
     bindButtons() {
-        this._addListener('claim-button', 'click', () => this.handlers.onClaim?.(this.claimScope));
+        this._addListener('claim-button', 'click', () => this.handlers.onClaim?.('match'));
         this._addListener('unclaim-button', 'click', () => this.handlers.onUnclaim?.());
         this._addListener('unclaim-incomplete-button', 'click', () => this.handlers.onUnclaimIncomplete?.());
         this._addListener('clear-result-button', 'click', () => this.handlers.onClear?.());
@@ -70,12 +65,20 @@ export class AnalysisView {
             this.toggleClaimMenu();
         });
 
+        // The bulk menu performs the claim directly; unlike the old split
+        // control there is no selected scope to confirm, so picking a row in
+        // the menu is the deliberate action.
         const menu = getElement('claim-menu');
         if (menu?.querySelectorAll) {
             menu.querySelectorAll('[data-claim-scope]').forEach((item) => {
                 const handler = (event) => {
                     event.stopPropagation();
-                    this.setClaimScope(item.dataset.claimScope);
+                    if (item.disabled) {
+                        return;
+                    }
+                    const scope = item.dataset.claimScope;
+                    this.closeClaimMenu();
+                    this.handlers.onClaim?.(scope);
                 };
                 item.addEventListener('click', handler);
                 this._listeners.push({ element: item, type: 'click', handler });
@@ -223,14 +226,22 @@ export class AnalysisView {
      * @param {string} options.outcomeValue
      * @param {string} options.colour
      * @param {boolean} options.showOtherGurus
+     * @param {string} options.signature current guru's signature
      * @param {string|null} options.threadUrl
      * @param {number} options.rowIndex
      */
-    buildAnalysisList({ row, outcomeValue, colour, showOtherGurus, threadUrl, rowIndex }) {
+    buildAnalysisList({ row, outcomeValue, colour, showOtherGurus, signature, threadUrl, rowIndex }) {
+        // When the current colour is claimed by another guru, the current
+        // colour's line must read like the other gurus' lines (colour name plus
+        // signature tooltip) rather than "You", which would be wrong.
+        const currentSignature = getCurrentColorSignature(row, colour).trim();
+        const claimedByAnother = currentSignature !== '' && currentSignature !== signature;
+
         const allAnalyses = [{
             name: colourLabel(colour),
+            signature: claimedByAnother ? currentSignature : null,
             value: getCurrentColorAnalysis(row, colour),
-            isCurrent: true
+            isCurrent: !claimedByAnother
         }];
 
         for (const other of GURU_COLORS) {
@@ -318,7 +329,6 @@ export class AnalysisView {
         this.closeClaimMenu();
 
         const scoringButtons = document.querySelectorAll('.scoring-btn');
-        const claimControls = getElement('claim-controls');
         const unclaimButton = getElement('unclaim-button');
         const unclaimIncompleteButton = getElement('unclaim-incomplete-button');
         const clearButton = getElement('clear-result-button');
@@ -327,7 +337,10 @@ export class AnalysisView {
 
         if (claimedByAnother) {
             scoringButtons.forEach(btn => { btn.style.display = 'none'; });
-            setDisplay(claimControls, 'none');
+            // The bulk claim control stays available even when this match is
+            // taken, so a guru can still pick up the rest of the deck.
+            this.renderBulkClaimControls({ deckStats, inverseStats });
+            this.setClaimMatchVisible(false);
             setDisplay(unclaimButton, 'none');
             setDisplay(unclaimIncompleteButton, 'none');
             setDisplay(clearButton, 'none');
@@ -349,12 +362,15 @@ export class AnalysisView {
             setDisplay(clearButton, 'none');
             setDisplay(nextDeckBtn, 'inline-block');
 
-            this.renderClaimControls({ deckStats, inverseStats });
+            this.renderBulkClaimControls({ deckStats, inverseStats });
+            this.setClaimMatchVisible(true);
         } else if (owned) {
             scoringButtons.forEach(btn => { btn.style.display = ''; });
             setDisplay(claimedMessage, 'none');
-            setDisplay(claimControls, 'none');
             setDisplay(nextDeckBtn, 'none');
+            // Bulk claim remains reachable on a match this guru already owns.
+            this.renderBulkClaimControls({ deckStats, inverseStats });
+            this.setClaimMatchVisible(false);
 
             const currentAnalysis = getCurrentColorAnalysis(row, colour);
             const hasUserScored = currentAnalysis && currentAnalysis.trim() !== '';
@@ -385,21 +401,35 @@ export class AnalysisView {
     }
 
     /**
-     * Paint the split Claim control for an unclaimed row: the counts on the menu
-     * entries, the disabled state for a scope with nothing left to claim, and
-     * the selected scope on the toggle.
+     * Show or hide the single "Claim match" action. The bulk menu beside it is
+     * always visible, so the row can still be claimed by deck/inverses when the
+     * match itself is taken.
      */
-    renderClaimControls({ deckStats, inverseStats }) {
+    setClaimMatchVisible(visible) {
+        const button = getElement('claim-button');
+        if (!button) {
+            return;
+        }
+        if (visible) {
+            button.style.display = '';
+            // Reset any leftover spinner from an earlier claim so the button is
+            // never stuck disabled on a row that has become unclaimed again.
+            button.disabled = false;
+            button.textContent = 'Claim match';
+        } else {
+            button.style.display = 'none';
+        }
+    }
+
+    /**
+     * Paint the bulk claim menu: the counts and the disabled state for a scope
+     * with nothing left to claim. The control itself stays visible.
+     */
+    renderBulkClaimControls({ deckStats, inverseStats }) {
         const controls = getElement('claim-controls');
         if (!controls) {
             return;
         }
-
-        this._claimScopeCounts = {
-            match: 1,
-            deck: deckStats.unclaimedMatches,
-            inverses: inverseStats.unclaimedMatches
-        };
 
         const deckCount = getElement('claim-deck-count');
         if (deckCount) {
@@ -420,7 +450,6 @@ export class AnalysisView {
         }
 
         setDisplay(controls, 'flex');
-        this.renderClaimScope();
     }
 
     /** Open/close the claim-scope menu, keeping the toggle's ARIA state in step. */
@@ -450,39 +479,6 @@ export class AnalysisView {
         const toggle = getElement('claim-scope-toggle');
         toggle?.classList.remove('active');
         toggle?.setAttribute('aria-expanded', 'false');
-    }
-
-    /** Select a claim scope. The menu only chooses; the Claim button acts. */
-    setClaimScope(scope) {
-        this.claimScope = scope;
-        this.closeClaimMenu();
-        this.renderClaimScope();
-    }
-
-    /** Reflect `claimScope` in the toggle label, menu selection and button. */
-    renderClaimScope() {
-        const labels = { match: 'Match', deck: 'Deck', inverses: 'Inverses' };
-        const label = labels[this.claimScope] || labels.match;
-
-        const labelEl = getElement('claim-scope-label');
-        if (labelEl) {
-            labelEl.textContent = label;
-        }
-
-        document.querySelectorAll?.('#claim-menu [data-claim-scope]').forEach((item) => {
-            const selected = item.dataset.claimScope === this.claimScope;
-            item.classList.toggle('selected', selected);
-            item.setAttribute('aria-checked', selected ? 'true' : 'false');
-        });
-
-        const claimButton = getElement('claim-button');
-        if (claimButton) {
-            const count = this._claimScopeCounts[this.claimScope] || 0;
-            claimButton.disabled = count === 0;
-            claimButton.title = count === 0
-                ? 'Nothing left to claim in this scope'
-                : `Claim ${this.claimScope === 'match' ? 'this match' : label.toLowerCase()}`;
-        }
     }
 
     /** Highlight the matching scoring button for a numeric analysis value. */

@@ -2323,43 +2323,35 @@ section h2, .login-section h2 {
     flex-shrink: 0;
 }
 
-/* Claim: one split button plus a scope menu. The menu only chooses a scope;
-   the Claim button performs it, so a bulk claim is never a stray tap. */
+/* Claim: a single "Claim match" action plus an always-available bulk menu.
+   The menu performs the deck/inverse claim directly, so a bulk claim is a
+   deliberate tap rather than a stray one. */
 .claim-controls {
     position: relative;
     display: flex;
-    gap: 0;
+    gap: 8px;
     flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: center;
 }
 
 .claim-controls .claim-btn,
 .claim-controls .claim-scope-toggle {
     min-width: 0;
-    border-radius: 0;
+    border-radius: 6px;
     padding: 12px 16px;
     white-space: nowrap;
 }
 
-.claim-controls .claim-btn {
-    flex: 1 1 auto;
-    border-top-left-radius: 6px;
-    border-bottom-left-radius: 6px;
-    border-right: 1px solid var(--accent-hover);
-}
-
 .claim-controls .claim-scope-toggle {
-    flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    border-top-right-radius: 6px;
-    border-bottom-right-radius: 6px;
 }
 
-.claim-controls .claim-scope-toggle:hover,
 .claim-controls .claim-scope-toggle.active {
-    background-color: var(--accent-hover);
+    background-color: var(--secondary-hover);
 }
 
 .claim-caret {
@@ -2414,26 +2406,9 @@ section h2, .login-section h2 {
     background: var(--surface-2);
 }
 
-.claim-menu-item.selected {
-    background: var(--accent-soft);
-    color: var(--heading);
-    font-weight: 600;
-}
-
 .claim-menu-item:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-}
-
-.claim-menu-check {
-    flex: 0 0 14px;
-    width: 14px;
-    color: var(--accent);
-    font-weight: 700;
-}
-
-.claim-menu-item.selected .claim-menu-check::before {
-    content: '✓';
 }
 
 .claim-menu-text {
@@ -2444,10 +2419,6 @@ section h2, .login-section h2 {
     color: var(--muted);
     font-size: 0.82em;
     font-variant-numeric: tabular-nums;
-}
-
-.claim-menu-item.selected .claim-menu-count {
-    color: var(--heading-2);
 }
 
 /* Responsive design */
@@ -2586,7 +2557,7 @@ section h2, .login-section h2 {
     }
     
     .navigation-buttons .scoring-buttons {
-        order: 1;
+        order: 0;
         flex-wrap: wrap;
         gap: 10px;
     }
@@ -2608,7 +2579,7 @@ section h2, .login-section h2 {
     .navigation-buttons > .claim-controls {
         order: 0;
         width: 100%;
-        max-width: 240px;
+        max-width: 100%;
     }
 
     .card-images {

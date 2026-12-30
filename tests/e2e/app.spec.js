@@ -109,7 +109,7 @@ test.describe('The Stylus (no Google, no network)', () => {
         await expect(page.locator('#win-btn')).toBeHidden();
     });
 
-    test('claim inverses claims every match where this P1 deck is P2', async ({ page }) => {
+    test('the bulk claim menu claims inverses directly', async ({ page }) => {
         const guruHeader = ['ID', 'Player 1', 'Player 2', 'Result', 'Analysis', 'Signature'];
         const redRows = [
             guruHeader,
@@ -128,9 +128,11 @@ test.describe('The Stylus (no Google, no network)', () => {
         await signIn(page);
         await loadPod(page);
 
-        // The first match is unclaimed; the split control defaults to "Match".
+        // The first match is unclaimed: Claim match and the bulk menu are both
+        // available.
         await expect(page.locator('#claim-controls')).toBeVisible();
-        await expect(page.locator('#claim-scope-label')).toHaveText('Match');
+        await expect(page.locator('#claim-button')).toBeVisible();
+        await expect(page.locator('#claim-button')).toHaveText('Claim match');
 
         await page.locator('#claim-scope-toggle').click();
         await expect(page.locator('#claim-menu')).toHaveClass(/show/);
@@ -138,11 +140,9 @@ test.describe('The Stylus (no Google, no network)', () => {
         await expect(page.locator('[data-claim-scope="deck"] .claim-menu-count')).toHaveText('(2/2)');
         await expect(page.locator('[data-claim-scope="inverses"] .claim-menu-count')).toHaveText('(2/3)');
 
+        // Picking a scope performs the claim; there is no second confirm step.
         await page.locator('[data-claim-scope="inverses"]').click();
         await expect(page.locator('#claim-menu')).not.toHaveClass(/show/);
-        await expect(page.locator('#claim-scope-label')).toHaveText('Inverses');
-
-        await page.locator('#claim-button').click();
         await expect(page.locator('#status-message')).toContainText('Claimed 2 of 2 inverse matches');
 
         // Guru-sheet rows 3 and 4 carry Deck A on the Player 2 side and get the
@@ -154,10 +154,89 @@ test.describe('The Stylus (no Google, no network)', () => {
         expect(await page.evaluate(() => window.__stylus.getCell('Red Gurus', 5, 6))).toBeNull();
         expect(await page.evaluate(() => window.__stylus.getCell('Red Gurus', 6, 6))).toBe('alice');
 
-        // The current row is still unclaimed, so the control stays put, with
-        // the inverse scope now exhausted and disabled.
-        await expect(page.locator('#claim-scope-label')).toHaveText('Inverses');
-        await expect(page.locator('#claim-button')).toBeDisabled();
+        // The current row is still unclaimed, so Claim match stays available
+        // while the exhausted inverse scope is disabled.
+        await expect(page.locator('#claim-button')).toBeVisible();
+        await expect(page.locator('[data-claim-scope="inverses"]')).toBeDisabled();
+    });
+
+    test('claiming then unclaiming leaves Claim match ready to use again', async ({ page }) => {
+        await bootApp(page);
+        await signIn(page);
+        await loadPod(page);
+
+        // Match 3 is the unclaimed row in the sample pod.
+        await page.locator('#next-btn').click();
+        await page.locator('#next-btn').click();
+        await expect(page.locator('#current-row-info')).toHaveText('Match 3 of 4');
+
+        const claimButton = page.locator('#claim-button');
+        await claimButton.click();
+        await expect(page.locator('#status-message')).toContainText('Match claimed successfully');
+
+        // The match is now owned: the single claim action goes away, but the
+        // bulk menu stays so the rest of the deck can still be picked up.
+        await expect(claimButton).toBeHidden();
+        await expect(page.locator('#claim-controls')).toBeVisible();
+        await expect(page.locator('#claim-scope-toggle')).toBeVisible();
+
+        await page.locator('#unclaim-button').click();
+        await expect(page.locator('#status-message')).toContainText('Match unclaimed successfully');
+
+        // Regression: the button must not stay stuck in the "Claiming..." state.
+        await expect(claimButton).toBeVisible();
+        await expect(claimButton).toBeEnabled();
+        await expect(claimButton).toHaveText('Claim match');
+    });
+
+    test('a match claimed by another guru names the current colour and its signature', async ({ page }) => {
+        const guruHeader = ['ID', 'Player 1', 'Player 2', 'Result', 'Analysis', 'Signature'];
+        const redRows = [
+            guruHeader,
+            // alice's unscored match, so she lands here and the colour resolves.
+            ['1', 'Deck A', 'Deck B', '', '', 'alice'],
+            // bob owns this one; alice is only looking at it.
+            ['2', 'Deck C', 'Deck D', '', '', 'bob']
+        ];
+        const spreadsheet = makeSpreadsheet({
+            sheets: [{ title: 'Red Gurus', sheetId: 111, cells: cellsFromRows(redRows) }]
+        });
+
+        await bootApp(page, { spreadsheet });
+        await signIn(page);
+        await loadPod(page);
+        await page.locator('#next-btn').click();
+        await expect(page.locator('#current-row-info')).toHaveText('Match 2 of 2');
+
+        const analysis = page.locator('#current-analysis-value');
+        await expect(analysis).toContainText('Red:');
+        await expect(analysis).not.toContainText('You:');
+        await expect(analysis.locator('.guru-signature-tooltip')).toHaveText('bob');
+        await expect(page.locator('#claimed-message')).toContainText('Claimed by bob');
+
+        // The bulk claim control is still there even though this match is taken.
+        await expect(page.locator('#claim-controls')).toBeVisible();
+        await expect(page.locator('#claim-button')).toBeHidden();
+    });
+
+    test('on mobile the scoring buttons sit above the claim and unclaim controls', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await bootApp(page);
+        await signIn(page);
+        await loadPod(page);
+
+        // Match 1 is owned and unscored, so the scoring buttons, the bulk claim
+        // control and Unclaim are all on screen at once.
+        await expect(page.locator('#win-btn')).toBeVisible();
+        await expect(page.locator('#claim-controls')).toBeVisible();
+        await expect(page.locator('#unclaim-button')).toBeVisible();
+
+        const win = await page.locator('#win-btn').boundingBox();
+        const claimControls = await page.locator('#claim-controls').boundingBox();
+        const unclaim = await page.locator('#unclaim-button').boundingBox();
+
+        expect(win.y).toBeLessThan(claimControls.y);
+        expect(win.y).toBeLessThan(unclaim.y);
     });
 
     test('unclaiming every incomplete match releases only my unscored claims', async ({ page }) => {

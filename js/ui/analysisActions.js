@@ -112,6 +112,12 @@ export class AnalysisActions {
                 guruSheetIds: this.mergedGuruSheetIds
             });
 
+            // Release the spinner as soon as the write lands. The row refresh
+            // below may keep the button hidden (the match is now owned), so
+            // waiting for the next unclaimed render to reset it would leave it
+            // stuck in the "Claiming..." state when the guru unclaims.
+            host.view.endSpinner(claimButton);
+
             if (result && result.skippedCells > 0) {
                 const skipped = (result.skipped || []).find(
                     item => item.row === currentRow.originalRowIndex + 1
