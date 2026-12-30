@@ -61,10 +61,10 @@ you can change devices and keep guruing.
 
 - view card images for both players
 - use Win / Tie / Loss to score matches
-- **Claim** a match before scoring it; the menu beside the button changes what
-  the claim covers: **This match**, **This deck** (every match with the current
-  Player 1 deck) or **Inverses** (every match where that deck is Player 2). The
-  menu shows how many matches in each scope are still unclaimed
+- **Claim match** on an unclaimed match before scoring it. The **Bulk claim**
+  menu is always available and can claim **This deck** (every match with the
+  current Player 1 deck) or **Inverses** (every match where that deck is Player
+  2); it shows how many matches in each scope are still unclaimed
 - navigate between matches with Previous / Next
 - use the **Deck notes** button in the controls to revisit the clocks and notes
   screen, opening on the current match's first player deck, then **Back to

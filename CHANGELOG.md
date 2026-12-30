@@ -14,11 +14,19 @@ Compare this file between the two deployments to see what production is missing.
 
 ### Added
 
-- The separate **Claim match** and **Claim deck (x/y)** buttons are now one
-  **Claim** split button with a scope menu. Pick **This match**, **This deck**
-  (every match with the current Player 1 deck) or the new **Inverses** (every
-  match where that deck is Player 2) and press **Claim**; the menu shows how
-  many matches in each scope are still unclaimed
+- **Claim match** is now a single button shown only on unclaimed matches, beside
+  an always-available **Bulk claim** menu for **This deck** (every match with the
+  current Player 1 deck) and **Inverses** (every match where that deck is Player
+  2). Picking a scope performs the claim directly, and the menu stays reachable
+  even when the current match is already claimed
+
+### Fixed
+
+- The **Claim match** button no longer stays stuck on "Claiming..." after you
+  claim a match and then unclaim it
+- On mobile, Win / Tie / Loss now sit above the claim and unclaim controls
+- When a match is claimed by another guru, the current colour's line shows the
+  colour and the claiming guru's signature instead of "You"
 
 ### Changed
 
